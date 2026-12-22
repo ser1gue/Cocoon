@@ -14,9 +14,12 @@ const reply = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 function call(path: string, method: string, body?: unknown, token = KEY) {
+  const headers: Record<string, string> = { apikey: KEY, "Content-Type": "application/json" };
+  // Les nouvelles clés « sb_secret_ » ne vont que dans apikey, jamais dans Authorization.
+  if (!token.startsWith("sb_")) headers.Authorization = `Bearer ${token}`;
   return fetch(URL_ + path, {
     method,
-    headers: { apikey: KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
