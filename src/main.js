@@ -1,0 +1,76 @@
+const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session } = require('electron');
+const path = require('path');
+const { pathToFileURL } = require('url');
+
+const ROOT = __dirname;
+const { url: SERVER, key: KEY } = require('./config.json');
+if (process.env.FAMILLE_DATA && !app.isPackaged) app.setPath('userData', process.env.FAMILLE_DATA);
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+let win = null;
+
+function openOutside(target) {
+  try {
+    if (['https:', 'http:', 'mailto:', 'tel:'].includes(new URL(target).protocol)) shell.openExternal(target);
+  } catch { /* adresse invalide : on ignore */ }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1180, height: 760, minWidth: 860, minHeight: 560,
+    title: 'Logiciel Familial', backgroundColor: '#fbf8f2', show: false,
+    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+  });
+  win.once('ready-to-show', () => win.show());
+  win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://famille/')) { e.preventDefault(); openOutside(url); } });
+  win.on('focus', () => win.flashFrame(false));
+  win.on('closed', () => { win = null; });
+  win.loadURL('app://famille/index.html');
+}
+
+function buildMenu() {
+  if (process.platform !== 'darwin') return Menu.setApplicationMenu(null);
+  // Sur Mac, copier/coller au clavier dépend de ce menu.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
+}
+
+if (!app.isPackaged || app.requestSingleInstanceLock()) {
+  app.setAppUserModelId('famille.logiciel.familial');
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+  app.whenReady().then(() => {
+    const origin = new URL(SERVER).origin;
+    const csp = [
+      "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:",
+      `connect-src ${origin} ${origin.replace(/^http/, 'ws')}`, "base-uri 'none'", "form-action 'none'",
+    ].join('; ');
+    protocol.handle('app', async (req) => {
+      const file = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url).pathname)));
+      if (!file.startsWith(ROOT + path.sep)) return new Response('', { status: 404 });
+      const res = await net.fetch(pathToFileURL(file).toString());
+      const headers = new Headers(res.headers);
+      headers.set('Content-Security-Policy', csp);
+      return new Response(res.body, { status: res.status, headers });
+    });
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, done) =>
+      done(['notifications', 'clipboard-sanitized-write'].includes(permission)));
+
+    ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion() }; });
+    ipcMain.on('unread', (_e, count) => {
+      app.setBadgeCount(Number(count) || 0);
+      if (win && !win.isFocused() && process.platform === 'win32') win.flashFrame(count > 0);
+    });
+    ipcMain.on('focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+    buildMenu();
+    createWindow();
+    app.on('activate', () => { if (!win) createWindow(); });
+  });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+} else {
+  app.quit();
+}

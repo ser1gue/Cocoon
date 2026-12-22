@@ -1,0 +1,63 @@
+// Vérifie les règles de confidentialité contre un serveur de test.
+const { test } = require('node:test'); const assert = require('assert');
+const { createClient } = require('@supabase/supabase-js');
+const URL_ = process.env.SERVEUR || 'http://127.0.0.1:54321', KEY = process.env.CLE || 'LOCAL', CODE = process.env.CODE || 'TEST-CODE-2026';
+const make = () => createClient(URL_, KEY, { auth: { persistSession: false } });
+const fn = async (c, body) => (await c.functions.invoke('famille', { body })).data;
+async function join(pseudo) {
+  const email = `${pseudo.toLowerCase()}@test.fr`, c = make();
+  assert.deepEqual(await fn(c, { action: 'register', code: CODE, email, password: 'motdepasse1', pseudo }), { ok: true });
+  const { data, error } = await c.auth.signInWithPassword({ email, password: 'motdepasse1' }); assert.ifError(error);
+  return Object.assign(c, { id: data.user.id, email });
+}
+test('confidentialité et droits', async () => {
+  const anon = make();
+  const a = await join('Admin'), b = await join('Bruno'), c = await join('Chloe');
+  // Inscriptions refusées
+  for (const [x, re] of [[{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
+    assert.match((await fn(anon, { action: 'register', ...x })).error, re);
+  // Un compte créé sans le code (inscription directe) ne voit rien
+  const s = make(); const su = await s.auth.signUp({ email: 'intrus@test.fr', password: 'motdepasse1' });
+  for (const cl of [anon, s]) for (const t of ['profiles', 'messages', 'conversations', 'conversation_members']) { const r = await cl.from(t).select('*'); assert.ok(r.error || r.data.length === 0, t); }
+  if (su.data.session) assert.ok((await s.rpc('open_direct', { other: a.id })).error);
+  // Admin : le premier seulement, invisible des autres
+  assert.equal((await a.rpc('am_admin')).data, true); assert.equal((await b.rpc('am_admin')).data, false);
+  assert.ok((await b.rpc('admin_get_code')).error); assert.ok((await b.rpc('admin_set_code', { new_code: 'piratage-code' })).error);
+  assert.match((await fn(b, { action: 'reset_password', member: a.id })).error, /refusé/); assert.match((await fn(anon, { action: 'remove_member', member: a.id })).error, /refusé/);
+  for (const f of ['srv_enroll', 'srv_is_admin', 'srv_check_code']) assert.ok((await b.rpc(f, { uid: b.id, new_pseudo: 'x', code: CODE })).error);
+  assert.ok(!JSON.stringify((await b.from('profiles').select('*')).data).includes('admin"'));
+  // Fiche : modifiable uniquement par soi-même, même l'admin ne peut pas
+  await a.from('profiles').update({ pseudo: 'Hacked' }).eq('id', b.id); await c.from('profiles').update({ pseudo: 'Hacked' }).eq('id', b.id);
+  assert.equal((await b.from('profiles').select('pseudo').eq('id', b.id).single()).data.pseudo, 'Bruno');
+  assert.ifError((await b.from('profiles').update({ phone: '06' }).eq('id', b.id)).error);
+  assert.ok((await b.from('profiles').update({ avatar: 'https://x/y.png' }).eq('id', b.id)).error);
+  assert.ok((await b.from('profiles').update({ id: a.id }).eq('id', b.id)).error);
+  // Message privé b <-> c : a (admin) ne voit rien et n'écrit pas
+  const dm = (await b.rpc('open_direct', { other: c.id })).data; assert.equal((await c.rpc('open_direct', { other: b.id })).data, dm);
+  assert.ifError((await b.from('messages').insert({ conversation_id: dm, body: 'secret' })).error);
+  assert.equal((await a.from('messages').select('*').eq('conversation_id', dm)).data.length, 0);
+  assert.ok((await a.from('messages').insert({ conversation_id: dm, body: 'x' })).error);
+  assert.ok((await b.from('messages').insert({ conversation_id: dm, body: 'x', author_id: c.id })).error);
+  assert.ok((await b.from('messages').insert({ conversation_id: dm, body: ' \n ' })).error);
+  assert.equal((await c.rpc('my_conversations')).data.find((x) => x.id === dm).unread, 1);
+  await c.rpc('mark_read', { cid: dm }); assert.equal((await c.rpc('my_conversations')).data.find((x) => x.id === dm).unread, 0);
+  assert.ok((await a.rpc('add_to_group', { cid: dm, members: [a.id] })).error); assert.ok((await a.from('conversation_members').insert({ conversation_id: dm, user_id: a.id })).error);
+  // Suppression : seulement son propre message
+  const mid = (await b.from('messages').select('id').eq('conversation_id', dm).single()).data.id;
+  await c.rpc('delete_message', { mid }); assert.equal((await c.from('messages').select('body').eq('id', mid).single()).data.body, 'secret');
+  await b.rpc('delete_message', { mid }); assert.equal((await c.from('messages').select('body').eq('id', mid).single()).data.body, '');
+  // Groupe
+  const g = (await b.rpc('create_group', { group_name: 'Noël', members: [c.id] })).data;
+  assert.ok((await a.rpc('add_to_group', { cid: g, members: [a.id] })).error); assert.equal((await a.from('conversations').select('*').eq('id', g)).data.length, 0);
+  assert.ifError((await c.rpc('add_to_group', { cid: g, members: [a.id] })).error); assert.equal((await a.from('conversations').select('*').eq('id', g)).data.length, 1);
+  assert.ifError((await a.rpc('leave_group', { cid: g })).error); assert.equal((await a.from('conversations').select('*').eq('id', g)).data.length, 0);
+  // Suppression de son propre compte
+  assert.match((await fn(a, { action: 'delete_me' })).error, /administrateur/); assert.match((await fn(anon, { action: 'delete_me' })).error, /refusé/);
+  const d = await join('Denis'); assert.deepEqual(await fn(d, { action: 'delete_me' }), { ok: true }); assert.equal((await a.from('profiles').select('id').eq('id', d.id)).data.length, 0);
+  // Admin : mot de passe provisoire, retrait
+  const { password } = await fn(a, { action: 'reset_password', member: c.id }); assert.match(password, /^\w{12}$/);
+  assert.ok((await make().auth.signInWithPassword({ email: c.email, password: 'motdepasse1' })).error); assert.ifError((await make().auth.signInWithPassword({ email: c.email, password })).error);
+  assert.match((await fn(a, { action: 'remove_member', member: a.id })).error, /propre compte/);
+  assert.deepEqual(await fn(a, { action: 'remove_member', member: c.id }), { ok: true });
+  assert.equal((await c.from('profiles').select('*')).data?.length ?? 0, 0); assert.equal((await c.from('messages').select('*')).data?.length ?? 0, 0);
+});
