@@ -5,7 +5,7 @@ const URL_ = process.env.SERVEUR || 'http://127.0.0.1:54321', KEY = process.env.
 const make = () => createClient(URL_, KEY, { auth: { persistSession: false } });
 const fn = async (c, body) => (await c.functions.invoke('famille', { body })).data;
 async function join(pseudo) {
-  const email = `${pseudo.toLowerCase()}@test.fr`, c = make();
+  const email = `${pseudo.toLowerCase()}@example.com`, c = make();
   assert.deepEqual(await fn(c, { action: 'register', code: CODE, email, password: 'motdepasse1', pseudo }), { ok: true });
   const { data, error } = await c.auth.signInWithPassword({ email, password: 'motdepasse1' }); assert.ifError(error);
   return Object.assign(c, { id: data.user.id, email });
@@ -17,7 +17,7 @@ test('confidentialité et droits', async () => {
   for (const [x, re] of [[{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
     assert.match((await fn(anon, { action: 'register', ...x })).error, re);
   // Un compte créé sans le code (inscription directe) ne voit rien
-  const s = make(); const su = await s.auth.signUp({ email: 'intrus@test.fr', password: 'motdepasse1' });
+  const s = make(); const su = await s.auth.signUp({ email: 'intrus@example.com', password: 'motdepasse1' });
   for (const cl of [anon, s]) for (const t of ['profiles', 'messages', 'conversations', 'conversation_members']) { const r = await cl.from(t).select('*'); assert.ok(r.error || r.data.length === 0, t); }
   if (su.data.session) assert.ok((await s.rpc('open_direct', { other: a.id })).error);
   // Admin : le premier seulement, invisible des autres
