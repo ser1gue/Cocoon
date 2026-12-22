@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session } = require('electron');
+const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -21,7 +21,7 @@ function openOutside(target) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 760, minWidth: 860, minHeight: 560,
-    title: 'Logiciel Familial', backgroundColor: '#fbf8f2', show: false,
+    title: 'Logiciel Familial', backgroundColor: '#1e1f22', show: false,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -60,12 +60,13 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
       done(['notifications', 'clipboard-sanitized-write'].includes(permission)));
 
     ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion() }; });
-    ipcMain.on('unread', (_e, count) => {
+    ipcMain.on('unread', (_e, count, quiet) => {
       app.setBadgeCount(Number(count) || 0);
-      if (win && !win.isFocused() && process.platform === 'win32') win.flashFrame(count > 0);
+      if (win && !win.isFocused() && process.platform === 'win32') win.flashFrame(count > 0 && !quiet);
     });
     ipcMain.on('focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
+    nativeTheme.themeSource = 'dark';
     buildMenu();
     createWindow();
     app.on('activate', () => { if (!win) createWindow(); });

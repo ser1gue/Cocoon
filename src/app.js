@@ -13,8 +13,9 @@ const RESEAUX = [
 
 let S = null; // état de la personne connectée
 const freshState = (me) => ({
-  me, admin: false, people: new Map(), convs: [], view: 'chat', current: null,
+  me, admin: false, people: new Map(), convs: [], view: 'home', current: null,
   msgs: new Map(), drafts: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
+  mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null,
 });
 
 /* ---------- Petits outils ---------- */
@@ -83,15 +84,18 @@ async function run(button, action, $error) {
 const problem = (message) => Object.assign(new Error(message), { ready: true });
 const person = (id) => S.people.get(id);
 const nameOf = (id) => person(id)?.pseudo || 'Ancien membre';
+// Photos au format portrait (3 × 4). Sans photo : les initiales sur un fond de couleur.
 function avatar(p, size = '') {
   if (p?.avatar) return h('img', { class: `avatar ${size}`, src: p.avatar, alt: '' });
-  const colors = ['#9c5a1c', '#2f6f8f', '#7a4b8c', '#3f7a3f', '#a6413f', '#4b5aa3'];
+  const colors = ['#8a5a2b', '#2f6385', '#6d4a85', '#3d6e45', '#8c4644', '#4a548c'];
   const n = [...(p?.id || '')].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const el = h('span', { class: `avatar ${size}`, 'aria-hidden': 'true' }, p ? [...p.pseudo][0].toUpperCase() : '?');
-  el.style.background = p ? colors[n % colors.length] : '#8a928f';
+  const initials = p ? (p.full_name || p.pseudo).trim().split(/\s+/).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') : '?';
+  const el = h('span', { class: `avatar ${size}`, 'aria-hidden': 'true' }, initials);
+  el.style.background = p ? colors[n % colors.length] : '#55575d';
   return el;
 }
-const byName = (a, b) => a.pseudo.localeCompare(b.pseudo, 'fr');
+const fullName = (p) => p.full_name || p.pseudo;
+const byName = (a, b) => fullName(a).localeCompare(fullName(b), 'fr');
 const others = () => [...S.people.values()].filter((p) => p.id !== S.me).sort(byName);
 const hour = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 function dayLabel(d) {
@@ -117,6 +121,71 @@ function confirmDialog(title, text, label, action) {
     h('button', { class: 'bouton', onclick: (e) => run(e.target, async () => { await action(); }, err) }, label)));
 }
 
+/* ---------- Statuts : en ligne, ne pas déranger, invisible, hors ligne ---------- */
+const STATUS = { online: 'En ligne', dnd: 'Ne pas déranger', invisible: 'Invisible', offline: 'Hors ligne', unknown: '' };
+function readMood(me) {
+  const saved = localStorage.getItem(`statut:${me}`);
+  return saved === 'dnd' || saved === 'invisible' ? saved : 'online';
+}
+// Pour soi : le statut choisi. Pour les autres : ce que leur logiciel annonce, sinon hors ligne.
+function statusOf(id) {
+  if (id === S.me) return S.mood;
+  if (!S.presenceReady) return 'unknown';
+  return S.presence.get(id) || 'offline';
+}
+function status(id, label = true) {
+  const s = statusOf(id);
+  return h('span', { class: `statut ${s}`, 'data-statut': id, title: label ? '' : STATUS[s] }, h('i', { 'aria-hidden': 'true' }), h('span', { class: label ? '' : 'cache' }, STATUS[s]));
+}
+function refreshStatuses() {
+  if (!S) return;
+  for (const el of document.querySelectorAll('[data-statut]')) {
+    const s = statusOf(el.dataset.statut);
+    el.className = `statut ${s}`;
+    if (el.title) el.title = STATUS[s];
+    el.lastChild.textContent = STATUS[s];
+  }
+}
+// Un membre invisible écoute sans s'annoncer : personne ne peut savoir qu'il est là.
+async function announce() {
+  const channel = S?.presenceChannel;
+  if (!channel || !S.presenceReady) return;
+  if (S.mood === 'invisible') await channel.untrack(); else await channel.track({ status: S.mood });
+}
+async function listenPresence() {
+  const state = S;
+  await db.realtime.setAuth();
+  if (S !== state) return;
+  const channel = db.channel('presence-famille', { config: { private: true, presence: { key: state.me } } });
+  state.presenceChannel = channel;
+  channel.on('presence', { event: 'sync' }, () => {
+    if (S !== state) return;
+    state.presence = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.some((x) => x.status === 'dnd') ? 'dnd' : 'online']));
+    refreshStatuses();
+  });
+  channel.subscribe((s) => {
+    if (S !== state) return;
+    state.presenceReady = s === 'SUBSCRIBED';
+    refreshStatuses();
+    if (state.presenceReady) announce();
+  });
+}
+function setMood(mood) {
+  S.mood = mood;
+  localStorage.setItem(`statut:${S.me}`, mood);
+  closeDialog(); renderSide(); refreshStatuses(); announce();
+  setBadge(S.convs.reduce((n, c) => n + c.unread, 0), mood === 'dnd');
+}
+function moodDialog() {
+  const choice = (mood, text) => h('button', { class: `choix-statut ${S.mood === mood ? 'actif' : ''}`, 'aria-pressed': String(S.mood === mood), onclick: () => setMood(mood) },
+    h('span', { class: `statut ${mood}` }, h('i', { 'aria-hidden': 'true' }), h('strong', {}, STATUS[mood])), h('span', { class: 'doux' }, text));
+  openDialog('Mon statut',
+    choice('online', 'La famille voit que vous êtes là.'),
+    choice('dnd', 'La famille voit que vous êtes occupé. Aucune notification.'),
+    choice('invisible', 'Vous paraissez hors ligne. Vous recevez quand même les messages.'),
+    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+}
+
 /* ---------- Connexion et inscription ---------- */
 function field(label, props, hint) {
   const input = h(props.rows ? 'textarea' : 'input', props);
@@ -138,12 +207,14 @@ function showWelcome(mode = 'login') {
         }
         const { data, error } = await db.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (error) throw error;
+        if (signup) await ask(db.from('profiles').update({ full_name: f.full_name.trim() }).eq('id', data.session.user.id));
         await enter(data.session, signup);
       }, err);
     },
   },
   h('h2', {}, signup ? 'Créer mon compte' : 'Connexion'),
   signup && field('Code familial', { name: 'code', required: true, autocomplete: 'off' }, "La personne qui vous a envoyé le logiciel vous l'a donné."),
+  signup && field('Prénom et nom', { name: 'full_name', required: true, maxLength: 80, autocomplete: 'name' }, "Affichés sur l'accueil, sous votre photo."),
   signup && field('Pseudo', { name: 'pseudo', required: true, minLength: 2, maxLength: 24 }, 'Vous pourrez le changer plus tard.'),
   field('E-mail', { name: 'email', type: 'email', required: true, autocomplete: 'email' }, signup && 'Sert seulement à vous connecter. La famille ne le voit pas.'),
   field('Mot de passe', { name: 'password', type: 'password', required: true, minLength: signup ? 8 : 1, maxLength: 72 }, signup && '8 caractères minimum.'),
@@ -151,9 +222,7 @@ function showWelcome(mode = 'login') {
   err, submit,
   h('button', { type: 'button', class: 'lien', onclick: () => showWelcome(signup ? 'login' : 'signup') }, signup ? "J'ai déjà un compte" : 'Première fois ici ? Créer mon compte'),
   !signup && h('p', { class: 'doux petit' }, "Mot de passe oublié ? Demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel."));
-  $app.replaceChildren(h('div', { class: 'accueil' },
-    h('aside', {}, h('h1', {}, 'Logiciel Familial'), h('p', {}, 'Un endroit rien que pour la famille, pour se parler et retrouver les coordonnées de chacun.')),
-    h('main', {}, form)));
+  $app.replaceChildren(h('main', { class: 'connexion' }, h('div', {}, h('h1', {}, 'Logiciel Familial'), form)));
   form.querySelector('input').focus();
 }
 
@@ -170,12 +239,15 @@ async function enter(session, isNew) {
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
   if (isNew) S.view = 'profile';
   renderShell();
-  if (!isNew) openConversation(S.current);
   listen();
+  listenPresence();
   schedule();
 }
 function leave() {
-  if (S) { clearTimeout(S.timer); if (S.channel) db.removeChannel(S.channel); }
+  if (S) {
+    clearTimeout(S.timer);
+    for (const channel of [S.channel, S.presenceChannel]) if (channel) db.removeChannel(channel);
+  }
   S = null; setBadge(0); if ($dialog.open) closeDialog();
   showWelcome();
 }
@@ -217,7 +289,7 @@ async function sync() {
     if (!S.online) { S.online = true; renderBanner(); }
     if (S.view === 'chat' && S.current) await loadMessages(S.current);
     if (S !== state) return;
-    if (people || convs) { renderSide(); if (people && ['people', 'admin'].includes(S.view)) renderPage(); if (S.view === 'chat') { renderHead(); if (people) renderThread(); } }
+    if (people || convs) { renderSide(); if (people && ['home', 'admin'].includes(S.view)) renderPage(); if (S.view === 'chat') { renderHead(); if (people) renderThread(); } }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
   } finally {
@@ -254,11 +326,11 @@ async function syncConversations(first) {
     S.known.set(c.id, c.unread);
   }
   S.convs = rows;
-  setBadge(rows.reduce((n, c) => n + c.unread, 0));
+  setBadge(rows.reduce((n, c) => n + c.unread, 0), S.mood === 'dnd');
   return before !== JSON.stringify(rows);
 }
 function notify(c) {
-  if (c.last_author === S.me || c.last_deleted) return;
+  if (S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
   const who = nameOf(c.last_author);
   const n = new Notification(c.kind === 'direct' ? who : `${who} · ${convName(c)}`, { body: c.last_body, tag: c.id });
   n.onclick = () => { focusWindow(); if (S) openConversation(c.id); };
@@ -271,27 +343,47 @@ async function markRead(cid) {
   try { await rpc('mark_read', { cid }); } catch { return; }
   if (!S) return;
   const now = S.convs.find((x) => x.id === cid);
-  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(S.convs.reduce((n, x) => n + x.unread, 0)); renderSide(); }
+  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(S.convs.reduce((n, x) => n + x.unread, 0), S.mood === 'dnd'); renderSide(); }
 }
 
 /* ---------- Cadre général ---------- */
 function renderShell() {
-  $app.replaceChildren(h('div', { class: 'cadre' }, h('nav', { class: 'cote', id: 'side' }), h('main', { class: 'page', id: 'page' })));
-  renderSide(); renderPage();
+  $app.replaceChildren(h('div', { class: 'cadre' }, h('header', { class: 'barre', id: 'top' }), h('main', { class: 'page', id: 'page' })));
+  renderPage();
 }
-function go(view) { S.view = view; renderSide(); renderPage(); }
+function go(view) {
+  if (view === 'chat') return openConversation(S.current || S.convs.find((c) => c.kind === 'general').id);
+  S.view = view; renderPage();
+}
+function renderTop() {
+  const top = document.getElementById('top');
+  if (!top) return;
+  const unread = S.convs.reduce((n, c) => n + c.unread, 0);
+  const nav = (view, ...content) => h('button', { class: `nav ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => go(view) }, ...content);
+  top.replaceChildren(
+    nav('home', 'Accueil'),
+    nav('chat', 'Messages', unread > 0 && h('span', { class: 'pastille', title: 'Messages non lus' }, unread > 99 ? '99+' : String(unread))),
+    h('span', { class: 'espace' }),
+    S.admin && nav('admin', 'Administration'),
+    nav('help', 'Aide'),
+    h('button', { class: 'nav mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
+    h('button', { class: `nav moi ${S.view === 'profile' ? 'actif' : ''}`, onclick: () => go('profile') }, avatar(person(S.me), 'mini'), 'Mon profil'));
+}
+// Met à jour la barre du haut et, sur la page Messages, la liste des conversations.
 function renderSide() {
+  renderTop();
   const side = document.getElementById('side');
+  if (!side) return;
   const top = side.querySelector('.liste')?.scrollTop || 0;
   const row = (c) => {
     const preview = c.last_deleted ? 'Message supprimé' : c.last_body
       ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : `${nameOf(c.last_author)} : `) + c.last_body : 'Aucun message';
-    const active = S.view === 'chat' && c.id === S.current;
+    const active = c.id === S.current;
+    const other = c.kind === 'direct' && c.member_ids.find((id) => id !== S.me);
     return h('button', { class: `ligne ${active ? 'actif' : ''}`, 'aria-current': active ? 'page' : null, onclick: () => openConversation(c.id) },
-      convIcon(c), h('span', { class: 'texte' }, h('span', { class: 'nom' }, convName(c)), h('span', { class: 'apercu' }, preview)),
+      convIcon(c), h('span', { class: 'texte' }, h('span', { class: 'nom' }, other && status(other, false), convName(c)), h('span', { class: 'apercu' }, preview)),
       c.unread > 0 && h('span', { class: 'pastille', title: 'Messages non lus' }, c.unread > 99 ? '99+' : String(c.unread)));
   };
-  const nav = (view, label) => h('button', { class: `nav ${S.view === view ? 'actif' : ''}`, onclick: () => go(view) }, label);
   const of = (kind) => S.convs.filter((c) => c.kind === kind).map(row);
   const groups = of('group'), directs = of('direct');
   side.replaceChildren(
@@ -300,21 +392,21 @@ function renderSide() {
       h('div', { class: 'titre' }, 'Groupes', h('button', { onclick: groupDialog }, 'Créer')),
       groups.length ? groups : h('p', { class: 'petit' }, 'Aucun groupe pour le moment'),
       h('div', { class: 'titre' }, 'Messages privés', h('button', { onclick: directDialog }, 'Écrire')),
-      directs.length ? directs : h('p', { class: 'petit' }, 'Aucune conversation privée')),
-    h('div', { class: 'pied' },
-      nav('people', 'La famille'),
-      S.admin && nav('admin', 'Administration'),
-      nav('help', 'Aide'),
-      h('button', { class: `ligne ${S.view === 'profile' ? 'actif' : ''}`, onclick: () => go('profile') },
-        avatar(person(S.me)), h('span', { class: 'texte' }, h('span', { class: 'nom' }, nameOf(S.me)), h('span', { class: 'apercu' }, 'Mon profil')))));
+      directs.length ? directs : h('p', { class: 'petit' }, 'Aucune conversation privée')));
   side.querySelector('.liste').scrollTop = top;
 }
 function renderPage() {
   const page = document.getElementById('page');
-  if (S.view === 'chat') return renderChat(page);
-  const titles = { people: 'La famille', profile: 'Mon profil', help: 'Aide', admin: 'Administration' };
-  const body = { people: peoplePage, profile: profilePage, help: helpPage, admin: adminPage }[S.view]();
-  page.replaceChildren(h('header', { class: 'tete' }, h('h2', { class: 'qui' }, titles[S.view])), h('div', { id: 'banner' }), body);
+  if (S.view === 'chat') {
+    const conversation = h('section', { class: 'conversation' });
+    page.replaceChildren(h('div', { class: 'messagerie' }, h('nav', { class: 'cote', id: 'side' }), conversation));
+    renderSide();
+    return renderChat(conversation);
+  }
+  renderTop();
+  const titles = { profile: 'Mon profil', help: 'Aide', admin: 'Administration' };
+  const body = { home: homePage, profile: profilePage, help: helpPage, admin: adminPage }[S.view]();
+  page.replaceChildren(h('div', { id: 'banner' }), ...(titles[S.view] ? [h('h1', { class: 'titre-page' }, titles[S.view])] : []), body);
   renderBanner();
 }
 function renderBanner() {
@@ -324,7 +416,7 @@ function renderBanner() {
 /* ---------- Tchat ---------- */
 function openConversation(id) {
   S.current = id; S.view = 'chat';
-  renderSide(); renderPage();
+  renderPage();
   const state = S;
   loadMessages(id).then(() => markRead(id)).catch(() => { if (S === state) { S.online = false; renderBanner(); } });
 }
@@ -357,7 +449,7 @@ function renderHead() {
   if (!c || !head) return;
   const other = c.kind === 'direct' && person(c.member_ids.find((id) => id !== S.me));
   const sub = c.kind === 'general' ? 'Toute la famille lit ce salon' : c.kind === 'group' ? c.member_ids.map(nameOf).sort((a, b) => a.localeCompare(b, 'fr')).join(', ') : 'Vous seuls voyez ces messages dans le logiciel';
-  head.replaceChildren(h('div', { class: 'qui' }, h('h2', {}, convName(c)), h('p', { class: 'doux petit' }, sub)),
+  head.replaceChildren(h('div', { class: 'qui' }, h('h2', {}, convName(c)), h('p', { class: 'doux petit' }, other ? status(other.id) : sub)),
     ...(c.kind === 'group' ? [h('button', { class: 'bouton second', onclick: () => manageGroup(c) }, 'Gérer le groupe')] : []),
     ...(other ? [h('button', { class: 'bouton second', onclick: () => showPerson(other.id) }, 'Voir la fiche')] : []));
 }
@@ -437,7 +529,7 @@ async function startDirect(id) {
 }
 function directDialog() {
   const list = others();
-  openDialog('Écrire à qui ?', list.length ? h('div', { class: 'choix' }, list.map((p) => h('button', { onclick: (e) => run(e.currentTarget, () => startDirect(p.id)) }, avatar(p, 'mini'), p.pseudo))) : h('p', {}, ALONE),
+  openDialog('Écrire à qui ?', list.length ? h('div', { class: 'choix' }, list.map((p) => h('button', { onclick: (e) => run(e.currentTarget, () => startDirect(p.id)) }, avatar(p, 'mini'), h('span', {}, p.pseudo), status(p.id)))) : h('p', {}, ALONE),
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
 }
 function groupDialog() {
@@ -475,25 +567,25 @@ function manageGroup(c) {
   openDialog('Gérer le groupe', form);
 }
 
-/* ---------- La famille et les fiches ---------- */
-function peoplePage() {
-  return h('div', { class: 'contenu' }, h('div', { class: 'fiches' }, [...S.people.values()].sort(byName).map((p) =>
-    h('button', { class: 'fiche', onclick: () => showPerson(p.id) }, avatar(p),
-      h('span', { class: 'texte' }, h('strong', {}, p.pseudo + (p.id === S.me ? ' (vous)' : '')), h('span', { class: 'doux petit' }, p.full_name || p.phone || 'Voir la fiche'))))));
+/* ---------- Accueil et fiches ---------- */
+function homePage() {
+  return h('div', { class: 'famille' }, [...S.people.values()].sort(byName).map((p) =>
+    h('button', { class: 'membre', onclick: () => showPerson(p.id) }, avatar(p, 'portrait'),
+      h('strong', {}, fullName(p)), status(p.id))));
 }
 function showPerson(id) {
   const p = person(id);
   if (!p) return;
   const out = (href, label) => h('a', { href, target: '_blank', rel: 'noreferrer' }, label);
   const rows = [
-    ['Nom', p.full_name],
+    ['Pseudo', p.full_name && p.pseudo],
     ['Téléphone', p.phone && out(`tel:${p.phone.replace(/[^\d+]/g, '')}`, p.phone)],
     ['E-mail', p.contact_email && out(`mailto:${encodeURIComponent(p.contact_email).replace('%40', '@')}`, p.contact_email)],
     ['Adresse', p.address],
     ['Anniversaire', p.birthday && new Date(`${p.birthday}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })],
     ...RESEAUX.map(([k, label]) => { const v = typeof p.socials[k] === 'string' ? p.socials[k] : ''; return [label, /^https?:\/\//i.test(v) ? out(v, v) : v]; }),
   ].filter(([, v]) => v);
-  openDialog(p.pseudo, avatar(p, 'grand'),
+  openDialog(fullName(p), h('div', { class: 'rang' }, avatar(p, 'grand'), status(p.id)),
     rows.length ? h('dl', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))) : h('p', { class: 'doux' }, id === S.me ? "Vous n'avez pas encore rempli vos coordonnées." : `${p.pseudo} n'a pas encore rempli ses coordonnées.`),
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer'),
       id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, 'Modifier')
@@ -504,12 +596,16 @@ function showPerson(id) {
 async function shrink(file) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw problem("Cette image ne peut pas être lue. Essayez une photo JPG ou PNG."); }
-  const side = Math.min(img.width, img.height), canvas = h('canvas', { width: 256, height: 256 });
+  const W = 300, H = 400, scale = Math.max(W / img.width, H / img.height);
+  const canvas = h('canvas', { width: W, height: H });
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-  return canvas.toDataURL('image/jpeg', 0.85);
+  ctx.drawImage(img, (W - img.width * scale) / 2, (H - img.height * scale) / 2, img.width * scale, img.height * scale);
+  // Le serveur limite la taille : on baisse la qualité si la photo est très détaillée.
+  let quality = 0.85, data = canvas.toDataURL('image/jpeg', quality);
+  while (data.length > 115000 && quality > 0.3) data = canvas.toDataURL('image/jpeg', quality -= 0.1);
+  return data;
 }
 function profilePage() {
   const p = person(S.me);
@@ -561,13 +657,18 @@ function helpPage() {
   const part = (title, ...items) => h('section', { class: 'bloc' }, h('h3', {}, title), h('ul', {}, items.map((t) => h('li', {}, t))));
   return h('div', { class: 'contenu aide' },
     part('Parler avec la famille',
-      'Le salon général est ouvert à toute la famille.',
-      'Pour écrire à une seule personne, cliquez sur «\u00a0Écrire\u00a0» à côté de «\u00a0Messages privés\u00a0».',
+      'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.',
+      'Le bouton «\u00a0Messages\u00a0», en haut, ouvre le salon général et vos conversations.',
       'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.',
       "La touche Entrée envoie le message. Maj + Entrée passe à la ligne.",
       "Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0»."),
+    part('Les statuts',
+      'Vert, «\u00a0En ligne\u00a0» : la personne a le logiciel ouvert.',
+      'Rouge, «\u00a0Ne pas déranger\u00a0» : elle est occupée et ne reçoit pas de notifications.',
+      'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé, ou elle est en mode «\u00a0Invisible\u00a0».',
+      'Pour changer le vôtre, cliquez dessus en haut à droite.'),
     part('Ma fiche',
-      "Cliquez sur votre pseudo, en bas à gauche, pour changer votre image, votre pseudo et vos coordonnées. Personne d'autre ne peut les modifier.",
+      "Cliquez sur «\u00a0Mon profil\u00a0», en haut à droite, pour changer votre photo, votre nom et vos coordonnées. Personne d'autre ne peut les modifier.",
       'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.'),
     part('Qui peut voir quoi',
       'Toute la famille voit les fiches et le salon général.',

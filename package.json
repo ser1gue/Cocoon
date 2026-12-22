@@ -1,7 +1,7 @@
 {
   "name": "logiciel-familial",
   "productName": "Logiciel Familial",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Comptes, coordonnées et tchat pour la famille",
   "author": "Famille",
   "private": true,

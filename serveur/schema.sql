@@ -288,3 +288,13 @@ do $$ begin
   end if;
 end $$;
 alter publication supabase_realtime add table public.profiles, public.conversations, public.conversation_members, public.messages;
+
+-- ---------- Statuts (en ligne, ne pas déranger) ----------
+-- Seuls les membres de la famille peuvent voir et annoncer une présence.
+do $$ begin
+  if to_regclass('realtime.messages') is null then return; end if;
+  create policy "famille : voir les statuts" on realtime.messages for select to authenticated
+    using (realtime.topic() = 'presence-famille' and extension = 'presence' and (select private.is_family()));
+  create policy "famille : annoncer son statut" on realtime.messages for insert to authenticated
+    with check (realtime.topic() = 'presence-famille' and extension = 'presence' and (select private.is_family()));
+end $$;

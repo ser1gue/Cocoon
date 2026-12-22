@@ -61,3 +61,22 @@ test('confidentialité et droits', async () => {
   assert.deepEqual(await fn(a, { action: 'remove_member', member: c.id }), { ok: true });
   assert.equal((await c.from('profiles').select('*')).data?.length ?? 0, 0); assert.equal((await c.from('messages').select('*')).data?.length ?? 0, 0);
 });
+
+test('statuts : réservés à la famille', async () => {
+  const join2 = (client, opts) => new Promise((done) => {
+    const channel = client.channel('presence-famille', { config: { presence: { key: 'x' }, ...opts } });
+    let seen = {};
+    channel.on('presence', { event: 'sync' }, () => { seen = channel.presenceState(); });
+    channel.subscribe((s) => { if (s !== 'CLOSED') setTimeout(() => done({ s, channel, seen: () => seen }), 1500); });
+  });
+  const membre = make(), intrus = make(), anon = make();
+  const { error } = await membre.auth.signInWithPassword({ email: 'bruno@example.com', password: 'motdepasse1' }); assert.ifError(error);
+  await intrus.auth.signUp({ email: 'intrus2@example.com', password: 'motdepasse1' });
+  await membre.realtime.setAuth(); await intrus.realtime.setAuth();
+  const ok = await join2(membre, { private: true });
+  assert.equal(ok.s, 'SUBSCRIBED'); await ok.channel.track({ status: 'online' });
+  for (const c of [anon, intrus]) { assert.notEqual((await join2(c, { private: true })).s, 'SUBSCRIBED'); await c.removeAllChannels(); }
+  // Un canal public du même nom ne montre rien de la famille
+  const pub = await join2(anon, {}); assert.ok(!JSON.stringify(pub.seen()).includes('online'));
+  for (const c of [membre, intrus, anon]) await c.removeAllChannels();
+});
