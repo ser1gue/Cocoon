@@ -32,19 +32,28 @@ function h(tag, props, ...kids) {
   el.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false));
   return el;
 }
-function icon(name) {
+function glyph(name) {
   const paths = {
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    retour: 'M15 5l-7 7 7 7',
+    micro: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3',
+    telephone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
+    lecture: 'M8 5l11 7-11 7Z',
+    pause: 'M8 5v14M16 5v14',
     maison: 'M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6',
     groupe: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c.4-4 3-6 6.500-6s6.100 2 6.500 6M16 4.500a3.200 3.200 0 0 1 0 6M18 14.500c2 .8 3.200 2.700 3.500 5.500',
   };
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'trace');
   const p = document.createElementNS(ns, 'path');
   for (const [k, v] of Object.entries({ d: paths[name], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) p.setAttribute(k, v);
   svg.append(p);
-  return h('span', { class: 'embleme', 'aria-hidden': 'true' }, svg);
+  return svg;
 }
+const icon = (name) => h('span', { class: 'embleme', 'aria-hidden': 'true' }, glyph(name));
 let toastTimer;
 function toast(text) {
   $toast.textContent = text; $toast.hidden = false;
@@ -173,7 +182,7 @@ async function listenPresence() {
 function setMood(mood) {
   S.mood = mood;
   localStorage.setItem(`statut:${S.me}`, mood);
-  closeDialog(); renderSide(); refreshStatuses(); announce();
+  closeDialog(); refreshStatuses(); announce();
   setBadge(S.convs.reduce((n, c) => n + c.unread, 0), mood === 'dnd');
 }
 function moodDialog() {
@@ -241,12 +250,14 @@ async function enter(session, isNew) {
   renderShell();
   listen();
   listenPresence();
+  listenRing();
   schedule();
 }
 function leave() {
   if (S) {
     clearTimeout(S.timer);
-    for (const channel of [S.channel, S.presenceChannel]) if (channel) db.removeChannel(channel);
+    hangUp(); stopRinging(); cancelRecording(); stopVoice();
+    for (const channel of [S.channel, S.presenceChannel, S.ringChannel]) if (channel) db.removeChannel(channel);
   }
   S = null; setBadge(0); if ($dialog.open) closeDialog();
   showWelcome();
@@ -289,7 +300,7 @@ async function sync() {
     if (!S.online) { S.online = true; renderBanner(); }
     if (S.view === 'chat' && S.current) await loadMessages(S.current);
     if (S !== state) return;
-    if (people || convs) { renderSide(); if (people && ['home', 'admin'].includes(S.view)) renderPage(); if (S.view === 'chat') { renderHead(); if (people) renderThread(); } }
+    if (people || convs) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
   } finally {
@@ -343,78 +354,341 @@ async function markRead(cid) {
   try { await rpc('mark_read', { cid }); } catch { return; }
   if (!S) return;
   const now = S.convs.find((x) => x.id === cid);
-  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(S.convs.reduce((n, x) => n + x.unread, 0), S.mood === 'dnd'); renderSide(); }
+  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(unreadCount(), S.mood === 'dnd'); refresh(); }
 }
 
-/* ---------- Cadre général ---------- */
+/* ---------- Cadre général : pas de barre, un bouton « Menu » et un retour vers l'accueil ---------- */
+const unreadCount = () => S.convs.reduce((n, c) => n + c.unread, 0);
+const badge = (n) => n > 0 && h('span', { class: 'pastille', title: 'Messages non lus' }, n > 99 ? '99+' : String(n));
 function renderShell() {
-  $app.replaceChildren(h('div', { class: 'cadre' }, h('header', { class: 'barre', id: 'top' }), h('main', { class: 'page', id: 'page' })));
+  $app.replaceChildren(h('main', { class: 'page', id: 'page' }));
   renderPage();
 }
 function go(view) {
+  cancelRecording(); stopVoice();
   if (view === 'chat') return openConversation(S.current || S.convs.find((c) => c.kind === 'general').id);
   S.view = view; renderPage();
 }
-function renderTop() {
-  const top = document.getElementById('top');
-  if (!top) return;
-  const unread = S.convs.reduce((n, c) => n + c.unread, 0);
-  const nav = (view, ...content) => h('button', { class: `nav ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => go(view) }, ...content);
-  top.replaceChildren(
-    nav('home', 'Accueil'),
-    nav('chat', 'Messages', unread > 0 && h('span', { class: 'pastille', title: 'Messages non lus' }, unread > 99 ? '99+' : String(unread))),
-    h('span', { class: 'espace' }),
-    S.admin && nav('admin', 'Administration'),
-    nav('help', 'Aide'),
-    h('button', { class: 'nav mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
-    h('button', { class: `nav moi ${S.view === 'profile' ? 'actif' : ''}`, onclick: () => go('profile') }, avatar(person(S.me), 'mini'), 'Mon profil'));
+function menuButton() {
+  return h('button', { class: 'contour menu', onclick: menuDialog }, glyph('menu'), 'Menu', badge(unreadCount()));
 }
-// Met à jour la barre du haut et, sur la page Messages, la liste des conversations.
-function renderSide() {
+function menuDialog() {
+  const entry = (view, ...content) => h('button', { class: `entree ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => { closeDialog(); go(view); } }, ...content);
+  openDialog('Menu', h('div', { class: 'menu-liste' },
+    entry('home', 'Accueil'),
+    entry('messages', 'Messages', badge(unreadCount())),
+    entry('profile', 'Mon profil'),
+    h('button', { class: 'entree', onclick: moodDialog }, 'Mon statut', status(S.me)),
+    entry('help', 'Aide'),
+    S.admin && entry('admin', 'Administration')),
+  h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+}
+const backButton = () => h('button', { class: 'contour retour', onclick: () => go('home') }, glyph('retour'), 'Accueil');
+const TITLES = { messages: 'Messages', profile: 'Mon profil', help: 'Aide', admin: 'Administration' };
+function renderTop() {
+  document.getElementById('top')?.replaceChildren(backButton(), h('h1', {}, TITLES[S.view]), menuButton());
+}
+// Met à jour ce qui dépend des conversations et des fiches, selon l'écran affiché.
+function refresh() {
+  if (S.view === 'home') return renderPage();
+  if (S.view === 'chat') return renderHead();
   renderTop();
-  const side = document.getElementById('side');
-  if (!side) return;
-  const top = side.querySelector('.liste')?.scrollTop || 0;
+  if (S.view === 'messages') renderList();
+}
+function renderList() {
+  const list = document.getElementById('liste');
+  if (!list) return;
   const row = (c) => {
     const preview = c.last_deleted ? 'Message supprimé' : c.last_body
       ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : `${nameOf(c.last_author)} : `) + c.last_body : 'Aucun message';
-    const active = c.id === S.current;
     const other = c.kind === 'direct' && c.member_ids.find((id) => id !== S.me);
-    return h('button', { class: `ligne ${active ? 'actif' : ''}`, 'aria-current': active ? 'page' : null, onclick: () => openConversation(c.id) },
+    return h('button', { class: 'ligne', onclick: () => openConversation(c.id) },
       convIcon(c), h('span', { class: 'texte' }, h('span', { class: 'nom' }, other && status(other, false), convName(c)), h('span', { class: 'apercu' }, preview)),
-      c.unread > 0 && h('span', { class: 'pastille', title: 'Messages non lus' }, c.unread > 99 ? '99+' : String(c.unread)));
+      badge(c.unread));
   };
   const of = (kind) => S.convs.filter((c) => c.kind === kind).map(row);
   const groups = of('group'), directs = of('direct');
-  side.replaceChildren(
-    h('div', { class: 'liste' },
-      of('general'),
-      h('div', { class: 'titre' }, 'Groupes', h('button', { onclick: groupDialog }, 'Créer')),
-      groups.length ? groups : h('p', { class: 'petit' }, 'Aucun groupe pour le moment'),
-      h('div', { class: 'titre' }, 'Messages privés', h('button', { onclick: directDialog }, 'Écrire')),
-      directs.length ? directs : h('p', { class: 'petit' }, 'Aucune conversation privée')));
-  side.querySelector('.liste').scrollTop = top;
+  list.replaceChildren(
+    ...of('general'),
+    h('div', { class: 'titre' }, h('h2', {}, 'Messages privés'), h('button', { class: 'contour', onclick: directDialog }, 'Écrire')),
+    ...(directs.length ? directs : [h('p', { class: 'doux' }, 'Aucune conversation privée')]),
+    h('div', { class: 'titre' }, h('h2', {}, 'Groupes'), h('button', { class: 'contour', onclick: groupDialog }, 'Créer')),
+    ...(groups.length ? groups : [h('p', { class: 'doux' }, 'Aucun groupe pour le moment')]));
 }
 function renderPage() {
   const page = document.getElementById('page');
+  if (S.view === 'home') {
+    const scroll = page.querySelector('.grille')?.scrollTop || 0;
+    page.replaceChildren(h('div', { id: 'banner' }), homePage());
+    page.querySelector('.grille').scrollTop = scroll;
+    return renderBanner();
+  }
   if (S.view === 'chat') {
-    const conversation = h('section', { class: 'conversation' });
-    page.replaceChildren(h('div', { class: 'messagerie' }, h('nav', { class: 'cote', id: 'side' }), conversation));
-    renderSide();
+    const conversation = h('section', { class: 'conversation colonne' });
+    page.replaceChildren(conversation);
     return renderChat(conversation);
   }
+  const body = S.view === 'messages' ? h('div', { class: 'contenu liste', id: 'liste' })
+    : { profile: profilePage, help: helpPage, admin: adminPage }[S.view]();
+  page.replaceChildren(h('header', { class: 'tete colonne', id: 'top' }), h('div', { id: 'banner' }), h('div', { class: 'defile' }, h('div', { class: 'colonne' }, body)));
   renderTop();
-  const titles = { profile: 'Mon profil', help: 'Aide', admin: 'Administration' };
-  const body = { home: homePage, profile: profilePage, help: helpPage, admin: adminPage }[S.view]();
-  page.replaceChildren(h('div', { id: 'banner' }), ...(titles[S.view] ? [h('h1', { class: 'titre-page' }, titles[S.view])] : []), body);
+  if (S.view === 'messages') renderList();
   renderBanner();
 }
 function renderBanner() {
   document.getElementById('banner')?.replaceChildren(...(S.online ? [] : [h('p', { class: 'coupure', role: 'status' }, 'Connexion perdue. Nouvelle tentative en cours…')]));
 }
 
+/* ---------- Messages vocaux ---------- */
+const MAX_VOICE = 120000; // deux minutes
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+async function microphone() {
+  try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { throw problem('Le micro est introuvable ou bloqué. Vérifiez qu’il est branché et autorisé.'); }
+}
+const stopTracks = (stream) => stream.getTracks().forEach((t) => t.stop());
+const asDataUrl = (blob) => new Promise((done, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => done(reader.result); reader.onerror = () => fail(reader.error);
+  reader.readAsDataURL(blob);
+});
+let recording = null;
+// L'enregistrement remplace la zone de saisie : un bouton pour annuler, un pour envoyer.
+async function startRecording(cid, form) {
+  if (recording) return;
+  recording = { cid }; // réservé tout de suite, contre le double-clic
+  let stream;
+  try { stream = await microphone(); } catch (e) { recording = null; throw e; }
+  if (!recording || S?.current !== cid || S.view !== 'chat' || !form.isConnected) { stopTracks(stream); recording = null; return; }
+  const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
+  const chunks = [], started = Date.now();
+  const time = h('span', { class: 'duree' }, '0:00');
+  const stop = (send) => {
+    if (!recording || recording.recorder !== recorder) return;
+    const ms = Math.min(Date.now() - started, MAX_VOICE);
+    clearInterval(recording.tick);
+    recording = null;
+    recorder.onstop = async () => {
+      stopTracks(stream);
+      bar.remove(); form.classList.remove('enregistre');
+      if (!send || !chunks.length) return;
+      try {
+        await rpc('send_voice', { cid, data: await asDataUrl(new Blob(chunks, { type: 'audio/webm;codecs=opus' })), ms: Math.max(ms, 1) });
+        await sync();
+      } catch (e) { toast(explain(e)); }
+    };
+    recorder.stop();
+  };
+  const bar = h('div', { class: 'enregistrement' }, h('i', { 'aria-hidden': 'true' }), h('strong', {}, 'Parlez, je vous écoute'), time, h('span', { class: 'espace' }),
+    h('button', { type: 'button', class: 'bouton second', onclick: () => stop(false) }, 'Annuler'),
+    h('button', { type: 'button', class: 'bouton envoyer-vocal', onclick: () => stop(true) }, 'Envoyer le vocal'));
+  recording = { cid, recorder, stop, tick: setInterval(() => { const ms = Date.now() - started; time.textContent = clock(ms); if (ms >= MAX_VOICE) stop(true); }, 250) };
+  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  recorder.start();
+  form.classList.add('enregistre'); form.append(bar);
+}
+const cancelRecording = () => { if (recording?.stop) recording.stop(false); else recording = null; };
+
+// Un seul vocal joue à la fois ; l'affichage est retrouvé après chaque mise à jour des messages.
+let player = null;
+function paintVoice() {
+  for (const el of document.querySelectorAll('[data-vocal]')) {
+    const mine = player && String(player.id) === el.dataset.vocal;
+    const playing = mine && !player.audio.paused;
+    const done = mine ? Math.min(1, (player.audio.currentTime * 1000) / player.ms) : 0;
+    el.classList.toggle('joue', playing);
+    el.querySelector('button').setAttribute('aria-label', playing ? 'Mettre en pause' : 'Écouter le message vocal');
+    el.querySelector('button').replaceChildren(glyph(playing ? 'pause' : 'lecture'));
+    el.querySelector('.avance i').style.width = `${done * 100}%`;
+    el.querySelector('.duree').textContent = clock(mine && done > 0 ? player.audio.currentTime * 1000 : Number(el.dataset.ms));
+  }
+}
+function stopVoice() { if (player) { player.audio.pause(); player = null; paintVoice(); } }
+async function playVoice(m) {
+  if (player?.id === m.id) { if (player.audio.paused) await player.audio.play(); else player.audio.pause(); return paintVoice(); }
+  const row = await ask(db.from('message_audio').select('data').eq('message_id', m.id).single());
+  stopVoice();
+  const audio = new Audio(row.data);
+  player = { id: m.id, audio, ms: m.audio_ms };
+  audio.addEventListener('timeupdate', paintVoice);
+  audio.addEventListener('ended', () => { if (player?.audio === audio) stopVoice(); });
+  await audio.play();
+  paintVoice();
+}
+function voiceBubble(m) {
+  return h('span', { class: 'vocal', 'data-vocal': String(m.id), 'data-ms': String(m.audio_ms) },
+    h('button', { type: 'button', class: 'jouer', 'aria-label': 'Écouter le message vocal', onclick: (e) => run(e.currentTarget, () => playVoice(m)) }, glyph('lecture')),
+    h('span', { class: 'avance', 'aria-hidden': 'true' }, h('i')),
+    h('span', { class: 'duree' }, clock(m.audio_ms)));
+}
+
+/* ---------- Appels en direct ---------- */
+// Le son passe directement d'un ordinateur à l'autre (WebRTC) ; le serveur ne sert qu'à se trouver.
+const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+let call = null, ringing = null, leaving = Promise.resolve();
+async function listenRing() {
+  const state = S;
+  await db.realtime.setAuth();
+  if (S !== state) return;
+  const channel = db.channel(`sonnerie:${state.me}`, { config: { private: true } });
+  state.ringChannel = channel;
+  channel.on('broadcast', { event: 'appel' }, ({ payload }) => { if (S === state) incoming(payload); });
+  channel.subscribe();
+}
+async function ringOthers(conv) {
+  for (const id of conv.member_ids) {
+    if (id === S.me) continue;
+    const channel = db.channel(`sonnerie:${id}`, { config: { private: true } });
+    try { await channel.httpSend('appel', { conversation: conv.id, from: S.me }); } catch { /* la personne verra le message « Appel vocal » */ }
+    db.removeChannel(channel);
+  }
+}
+function incoming({ conversation, from }) {
+  const conv = S.convs.find((c) => c.id === conversation);
+  if (!conv) return sync().then(() => { if (S?.convs.some((c) => c.id === conversation)) incoming({ conversation, from }); });
+  if (S.mood === 'dnd' || ringing || call?.cid === conversation) return;
+  if (call) return toast(`${nameOf(from)} vous appelle`);
+  const $ring = document.getElementById('ring');
+  const audio = new AudioContext();
+  const beep = () => {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.frequency.value = 660; gain.gain.value = 0.12;
+    osc.connect(gain).connect(audio.destination); osc.start(); osc.stop(audio.currentTime + 0.6);
+  };
+  beep();
+  ringing = { cid: conversation, tick: setInterval(beep, 1600), end: setTimeout(stopRinging, 30000), audio };
+  const who = person(from);
+  $ring.replaceChildren(h('div', { class: 'sonnerie' }, avatar(who, 'grand'),
+    h('h2', {}, `${nameOf(from)} vous appelle`), conv.kind !== 'direct' && h('p', { class: 'doux' }, convName(conv)),
+    h('div', { class: 'rang' }, h('button', { class: 'bouton second', onclick: stopRinging }, 'Refuser'),
+      h('button', { class: 'bouton appeler', onclick: (e) => { stopRinging(); openConversation(conversation); run(e.target, () => joinCall(conversation, false)); } }, glyph('telephone'), 'Répondre'))));
+  $ring.showModal();
+  focusWindow();
+}
+function stopRinging() {
+  if (!ringing) return;
+  clearInterval(ringing.tick); clearTimeout(ringing.end); ringing.audio.close();
+  ringing = null;
+  document.getElementById('ring').close();
+}
+async function joinCall(cid, starting) {
+  if (call?.cid === cid) return;
+  if (call) hangUp();
+  const me = S.me;
+  const current = { cid, muted: false, peers: new Map(), joined: Date.now(), stream: null, channel: null, ready: false };
+  call = current;
+  renderCall();
+  try {
+    current.stream = await microphone();
+    await db.realtime.setAuth();
+    await leaving; // rappeler tout de suite après avoir raccroché
+  } catch (e) { if (call === current) hangUp(); throw e; }
+  if (call !== current) return stopTracks(current.stream);
+  const channel = db.channel(`appel:${cid}`, { config: { private: true, presence: { key: me } } });
+  current.channel = channel;
+  const send = (to, data) => channel.send({ type: 'broadcast', event: 'signal', payload: { to, from: me, ...data } });
+  const drop = (id) => {
+    const peer = current.peers.get(id);
+    if (!peer) return;
+    peer.pc.close(); peer.audio.srcObject = null;
+    current.peers.delete(id); renderCall();
+  };
+  const connect = (id) => {
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    const peer = { pc, audio: new Audio(), candidates: [], state: 'new' };
+    peer.audio.autoplay = true;
+    for (const track of current.stream.getTracks()) pc.addTrack(track, current.stream);
+    pc.onicecandidate = (e) => { if (e.candidate) send(id, { candidate: e.candidate.toJSON() }); };
+    pc.ontrack = (e) => { peer.audio.srcObject = e.streams[0]; peer.audio.play().catch(() => {}); };
+    pc.onconnectionstatechange = () => { peer.state = pc.connectionState; if (call === current) renderCall(); };
+    current.peers.set(id, peer);
+    renderCall();
+    return peer;
+  };
+  // Le dernier arrivé propose la connexion à ceux qui sont déjà là.
+  channel.on('presence', { event: 'sync' }, async () => {
+    if (call !== current) return;
+    const there = channel.presenceState();
+    for (const id of current.peers.keys()) if (!there[id]) drop(id);
+    for (const [id, list] of Object.entries(there)) {
+      if (id === me || current.peers.has(id)) continue;
+      const theirs = list[0].joined;
+      if (current.joined < theirs || (current.joined === theirs && me < id)) continue;
+      const { pc } = connect(id);
+      await pc.setLocalDescription(await pc.createOffer());
+      send(id, { description: pc.localDescription.toJSON() });
+    }
+  });
+  channel.on('broadcast', { event: 'signal' }, async ({ payload }) => {
+    if (call !== current || payload.to !== me) return;
+    try {
+      let peer = current.peers.get(payload.from);
+      if (payload.description?.type === 'offer') {
+        if (peer) drop(payload.from);
+        peer = connect(payload.from);
+      }
+      if (!peer) return;
+      if (payload.description) {
+        await peer.pc.setRemoteDescription(payload.description);
+        for (const c of peer.candidates.splice(0)) await peer.pc.addIceCandidate(c);
+        if (payload.description.type === 'offer') {
+          await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+          send(payload.from, { description: peer.pc.localDescription.toJSON() });
+        }
+      } else if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(payload.candidate);
+      else peer.candidates.push(payload.candidate);
+    } catch (e) { console.warn('appel', e.message); }
+  });
+  channel.subscribe(async (s) => {
+    if (call !== current) return;
+    if (s === 'SUBSCRIBED') {
+      current.ready = true;
+      await channel.track({ joined: current.joined });
+      renderCall();
+      if (starting) {
+        // On ne fait sonner que si personne n'est déjà en ligne sur cet appel.
+        setTimeout(async () => {
+          if (call !== current || Object.keys(channel.presenceState()).some((id) => id !== me)) return;
+          const conv = S.convs.find((c) => c.id === cid);
+          if (!conv) return;
+          try { await ask(db.from('messages').insert({ conversation_id: cid, body: 'Appel vocal' })); await sync(); } catch { /* l'appel continue */ }
+          ringOthers(conv);
+        }, 800);
+      }
+    } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT') { toast("L'appel n'a pas pu démarrer. Vérifiez votre connexion."); hangUp(); }
+  });
+}
+function hangUp() {
+  if (!call) return;
+  const old = call;
+  call = null;
+  for (const peer of old.peers.values()) { peer.pc.close(); peer.audio.srcObject = null; }
+  if (old.stream) stopTracks(old.stream);
+  if (old.channel) leaving = db.removeChannel(old.channel);
+  renderCall();
+}
+function toggleMute() {
+  call.muted = !call.muted;
+  for (const track of call.stream?.getAudioTracks() || []) track.enabled = !call.muted;
+  renderCall();
+}
+// Bandeau d'appel : visible sur tous les écrans tant que l'appel dure.
+function renderCall() {
+  const bar = document.getElementById('call');
+  bar.hidden = !call;
+  if (!call || !S) return bar.replaceChildren();
+  const conv = S.convs.find((c) => c.id === call.cid);
+  const others = [...call.peers].map(([id, p]) => `${nameOf(id)}${p.state === 'failed' ? ' (connexion impossible)' : p.state === 'connected' ? '' : ' (connexion…)'}`);
+  bar.replaceChildren(glyph('telephone'),
+    h('span', { class: 'texte' }, h('strong', {}, conv ? `Appel : ${convName(conv)}` : 'Appel'),
+      h('span', {}, others.length ? `Avec ${others.join(', ')}` : 'En attente d’une réponse…')),
+    h('button', { class: `bouton second ${call.muted ? 'coupe' : ''}`, 'aria-pressed': String(call.muted), onclick: toggleMute }, glyph('micro'), call.muted ? 'Micro coupé' : 'Couper le micro'),
+    h('button', { class: 'bouton raccrocher', onclick: hangUp }, 'Raccrocher'));
+}
+
 /* ---------- Tchat ---------- */
 function openConversation(id) {
+  if (id !== S.current) { cancelRecording(); stopVoice(); }
   S.current = id; S.view = 'chat';
   renderPage();
   const state = S;
@@ -423,7 +697,7 @@ function openConversation(id) {
 async function loadMessages(cid, older) {
   const state = S;
   const box = S.msgs.get(cid) || { list: [], end: false, loaded: false };
-  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
+  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
   if (older) q = q.lt('id', box.list[0].id);
   const rows = (await ask(q)).reverse();
   if (S !== state) return;
@@ -449,9 +723,13 @@ function renderHead() {
   if (!c || !head) return;
   const other = c.kind === 'direct' && person(c.member_ids.find((id) => id !== S.me));
   const sub = c.kind === 'general' ? 'Toute la famille lit ce salon' : c.kind === 'group' ? c.member_ids.map(nameOf).sort((a, b) => a.localeCompare(b, 'fr')).join(', ') : 'Vous seuls voyez ces messages dans le logiciel';
-  head.replaceChildren(h('div', { class: 'qui' }, h('h2', {}, convName(c)), h('p', { class: 'doux petit' }, other ? status(other.id) : sub)),
-    ...(c.kind === 'group' ? [h('button', { class: 'bouton second', onclick: () => manageGroup(c) }, 'Gérer le groupe')] : []),
-    ...(other ? [h('button', { class: 'bouton second', onclick: () => showPerson(other.id) }, 'Voir la fiche')] : []));
+  const link = other ? h('button', { class: 'lien', onclick: () => showPerson(other.id) }, 'Voir la fiche')
+    : c.kind === 'group' ? h('button', { class: 'lien', onclick: () => manageGroup(c) }, 'Gérer le groupe') : null;
+  const autres = S.convs.reduce((n, x) => n + (x.id === c.id ? 0 : x.unread), 0);
+  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', onclick: () => go('messages') }, 'Conversations', badge(autres))),
+    h('div', { class: 'qui' }, convIcon(c), h('div', {}, h('h2', {}, other ? fullName(other) : convName(c)),
+      h('p', { class: 'doux petit' }, other ? status(other.id) : h('span', { class: 'qui-lit', title: sub }, sub), link))),
+    h('button', { class: 'bouton appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : 'Appeler'));
 }
 function renderChat(page) {
   const cid = S.current;
@@ -470,9 +748,11 @@ function renderChat(page) {
   };
   input.addEventListener('input', () => { S.drafts.set(cid, input.value); grow(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+  const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)) }, glyph('micro'), 'Vocal');
+  const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, vocal, send);
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
     h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
-    h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, send));
+    form);
   grow(); renderHead(); renderBanner(); renderThread(); stuck = true; input.focus();
 }
 // Quand la fenêtre change de taille, on reste sur les derniers messages si on y était.
@@ -493,17 +773,20 @@ function renderThread(older) {
     const newDay = !last || new Date(last.created_at).toDateString() !== new Date(m.created_at).toDateString();
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
     const start = newDay || last.author_id !== m.author_id || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
-    out.push(h('article', { class: `msg ${start ? 'debut' : ''}` },
-      start ? avatar(person(m.author_id)) : h('span'),
-      h('div', {},
-        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, nameOf(m.author_id)), h('time', { class: 'doux petit' }, hour(m.created_at))),
-        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''}`, title: hour(m.created_at) }, m.deleted_at ? 'Message supprimé' : linkify(m.body))),
-      m.author_id === S.me && !m.deleted_at ? h('button', {
-        class: 'lien suppr', onclick: () => confirmDialog('Supprimer ce message ?', 'Il disparaîtra pour tout le monde.', 'Supprimer', async () => { await rpc('delete_message', { mid: m.id }); closeDialog(); await sync(); }),
-      }, 'Supprimer') : h('span')));
+    const mine = m.author_id === S.me;
+    const content = m.deleted_at ? 'Message supprimé' : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}` },
+      start ? avatar(person(m.author_id)) : h('span', { class: 'vide-photo' }),
+      h('div', { class: 'message' },
+        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, mine ? 'Vous' : nameOf(m.author_id)), h('time', { class: 'doux petit' }, hour(m.created_at))),
+        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''}`, title: hour(m.created_at) }, content)),
+      mine && !m.deleted_at ? h('button', {
+        class: 'lien suppr', onclick: () => confirmDialog('Supprimer ce message ?', 'Il disparaîtra pour tout le monde.', 'Supprimer', async () => { await rpc('delete_message', { mid: m.id }); if (player?.id === m.id) stopVoice(); closeDialog(); await sync(); }),
+      }, 'Supprimer') : null));
     last = m;
   }
   el.replaceChildren(...out);
+  paintVoice();
   el.scrollTop = older ? el.scrollHeight - fromBottom : atEnd ? el.scrollHeight : el.scrollHeight - fromBottom;
 }
 function linkify(text) {
@@ -568,10 +851,24 @@ function manageGroup(c) {
 }
 
 /* ---------- Accueil et fiches ---------- */
+// Conversation privée qui attend une réponse de ma part, avec cette personne.
+const unreadFrom = (id) => S.convs.find((c) => c.kind === 'direct' && c.unread > 0 && c.member_ids.includes(id));
 function homePage() {
-  return h('div', { class: 'famille' }, [...S.people.values()].sort(byName).map((p) =>
-    h('button', { class: 'membre', onclick: () => showPerson(p.id) }, avatar(p, 'portrait'),
-      h('strong', {}, fullName(p)), status(p.id))));
+  const waiting = S.convs.filter((c) => c.unread > 0);
+  const total = unreadCount();
+  const read = () => (waiting.length === 1 ? openConversation(waiting[0].id) : go('messages'));
+  const card = (p) => {
+    const conv = p.id !== S.me && unreadFrom(p.id);
+    return h('button', { class: 'membre', onclick: () => (conv ? openConversation(conv.id) : showPerson(p.id)) },
+      h('span', { class: 'photo' }, avatar(p, 'portrait'), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
+      h('span', { class: 'plaque' }, h('strong', {}, fullName(p)), status(p.id)));
+  };
+  return h('div', { class: 'accueil' },
+    h('header', { class: 'entete-accueil' }, h('h1', {}, 'La famille'),
+      total > 0 && h('button', { class: 'bouton second lire', onclick: read }, total > 1 ? `${total > 99 ? '99+' : total} nouveaux messages` : '1 nouveau message'),
+      h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
+      h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu')),
+    h('div', { class: 'grille' }, h('div', { class: 'famille' }, [...S.people.values()].sort(byName).map(card))));
 }
 function showPerson(id) {
   const p = person(id);
@@ -624,7 +921,7 @@ function profilePage() {
       pseudo, avatar: picture, full_name: f.full_name.trim(), phone: f.phone.trim(), contact_email: f.contact_email.trim(),
       address: f.address.trim(), birthday: f.birthday || null, socials,
     }).eq('id', S.me));
-    await syncPeople(); renderSide(); toast('Profil enregistré');
+    await syncPeople(); toast('Profil enregistré');
   }, err); } },
   h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Choisir une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
@@ -658,17 +955,24 @@ function helpPage() {
   return h('div', { class: 'contenu aide' },
     part('Parler avec la famille',
       'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.',
-      'Le bouton «\u00a0Messages\u00a0», en haut, ouvre le salon général et vos conversations.',
+      'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
+      'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',
       'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.',
       "La touche Entrée envoie le message. Maj + Entrée passe à la ligne.",
       "Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0»."),
+    part('Le vocal',
+      'Dans une discussion, cliquez sur «\u00a0Vocal\u00a0», parlez, puis «\u00a0Envoyer le vocal\u00a0». Deux minutes au maximum.',
+      'Pour écouter un message vocal, cliquez sur le triangle.',
+      '«\u00a0Appeler\u00a0», en haut d’une discussion, fait sonner les participants. Pour rejoindre un appel déjà commencé, cliquez sur «\u00a0Appeler\u00a0» dans la même discussion.',
+      'Terminez avec «\u00a0Raccrocher\u00a0». En mode «\u00a0Ne pas déranger\u00a0», les appels ne sonnent pas.'),
     part('Les statuts',
+      'Le cadre de couleur autour de chaque photo indique si la personne est là.',
       'Vert, «\u00a0En ligne\u00a0» : la personne a le logiciel ouvert.',
       'Rouge, «\u00a0Ne pas déranger\u00a0» : elle est occupée et ne reçoit pas de notifications.',
       'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé, ou elle est en mode «\u00a0Invisible\u00a0».',
-      'Pour changer le vôtre, cliquez dessus en haut à droite.'),
+      'Pour changer le vôtre, cliquez dessus en haut à droite de l’accueil.'),
     part('Ma fiche',
-      "Cliquez sur «\u00a0Mon profil\u00a0», en haut à droite, pour changer votre photo, votre nom et vos coordonnées. Personne d'autre ne peut les modifier.",
+      "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom et vos coordonnées. Personne d'autre ne peut les modifier.",
       'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.'),
     part('Qui peut voir quoi',
       'Toute la famille voit les fiches et le salon général.',

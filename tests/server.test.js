@@ -80,3 +80,41 @@ test('statuts : réservés à la famille', async () => {
   const pub = await join2(anon, {}); assert.ok(!JSON.stringify(pub.seen()).includes('online'));
   for (const c of [membre, intrus, anon]) await c.removeAllChannels();
 });
+
+test('vocaux et appels : réservés aux participants', async () => {
+  const v = await join('Vera'), w = await join('Willy'), z = await join('Zoe');
+  const dm = (await v.rpc('open_direct', { other: w.id })).data;
+  const data = 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH=';
+  const sent = await v.rpc('send_voice', { cid: dm, data, ms: 4200 }); assert.ifError(sent.error);
+  const msg = (await w.from('messages').select('*').eq('id', sent.data).single()).data;
+  assert.deepEqual([msg.body, msg.audio_ms, msg.author_id], ['Message vocal', 4200, v.id]);
+  assert.equal((await w.from('message_audio').select('data').eq('message_id', sent.data).single()).data.data, data);
+  // Une autre personne ne peut ni écouter, ni envoyer, ni écrire l'enregistrement directement
+  assert.equal((await z.from('message_audio').select('*')).data.length, 0);
+  assert.ok((await z.rpc('send_voice', { cid: dm, data, ms: 1000 })).error);
+  assert.ok((await make().rpc('send_voice', { cid: dm, data, ms: 1000 })).error);
+  assert.ok((await v.from('message_audio').insert({ message_id: sent.data, data })).error);
+  assert.ok((await v.from('messages').insert({ conversation_id: dm, body: 'x', audio_ms: 10 })).error);
+  for (const bad of [{ data: 'data:text/html;base64,AAAA', ms: 10 }, { data, ms: 999999 }, { data: data + 'A'.repeat(900000), ms: 10 }]) assert.ok((await v.rpc('send_voice', { cid: dm, ...bad })).error);
+  // Supprimer : seulement le sien, et l'enregistrement disparaît
+  await w.rpc('delete_message', { mid: sent.data }); assert.equal((await w.from('message_audio').select('*')).data.length, 1);
+  await v.rpc('delete_message', { mid: sent.data }); assert.equal((await w.from('message_audio').select('*')).data.length, 0);
+  // Appels : seuls les participants rejoignent ; chacun ne reçoit que sa propre sonnerie
+  const open = (client, topic) => new Promise((done) => {
+    const channel = client.channel(topic, { config: { private: true } });
+    channel.subscribe((s) => { if (s !== 'CLOSED') done({ s, channel }); });
+  });
+  for (const c of [v, w, z]) await c.realtime.setAuth();
+  assert.equal((await open(v, `appel:${dm}`)).s, 'SUBSCRIBED');
+  assert.notEqual((await open(z, `appel:${dm}`)).s, 'SUBSCRIBED');
+  assert.notEqual((await open(z, 'appel:nimporte')).s, 'SUBSCRIBED');
+  assert.notEqual((await open(z, `sonnerie:${w.id}`)).s, 'SUBSCRIBED');
+  let rung = null;
+  const mine = w.channel(`sonnerie:${w.id}`, { config: { private: true } });
+  mine.on('broadcast', { event: 'appel' }, ({ payload }) => { rung = payload; });
+  await new Promise((done) => mine.subscribe((s) => { if (s === 'SUBSCRIBED') done(); }));
+  await v.channel(`sonnerie:${w.id}`, { config: { private: true } }).httpSend('appel', { conversation: dm, from: v.id });
+  await new Promise((done) => setTimeout(done, 2000));
+  assert.equal(rung?.conversation, dm);
+  for (const c of [v, w, z]) await c.removeAllChannels();
+});

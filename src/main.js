@@ -21,7 +21,7 @@ function openOutside(target) {
 function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 760, minWidth: 860, minHeight: 560,
-    title: 'Logiciel Familial', backgroundColor: '#1e1f22', show: false,
+    title: 'Logiciel Familial', backgroundColor: '#232427', show: false,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -45,7 +45,7 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     const origin = new URL(SERVER).origin;
     const csp = [
-      "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:",
+      "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:", "media-src data: blob:",
       `connect-src ${origin} ${origin.replace(/^http/, 'ws')}`, "base-uri 'none'", "form-action 'none'",
     ].join('; ');
     protocol.handle('app', async (req) => {
@@ -56,8 +56,10 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
       headers.set('Content-Security-Policy', csp);
       return new Response(res.body, { status: res.status, headers });
     });
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, done) =>
-      done(['notifications', 'clipboard-sanitized-write'].includes(permission)));
+    // Le micro seulement (vocaux et appels) : jamais la caméra ni l'écran.
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) =>
+      done(['notifications', 'clipboard-sanitized-write'].includes(permission)
+        || (permission === 'media' && details.mediaTypes?.length > 0 && details.mediaTypes.every((t) => t === 'audio'))));
 
     ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion() }; });
     ipcMain.on('unread', (_e, count, quiet) => {
