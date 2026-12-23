@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const ROOT = __dirname;
@@ -16,6 +17,16 @@ function openOutside(target) {
   try {
     if (['https:', 'http:', 'mailto:', 'tel:'].includes(new URL(target).protocol)) shell.openExternal(target);
   } catch { /* adresse invalide : on ignore */ }
+}
+
+// Le logiciel s'ouvre avec l'ordinateur. On n'inscrit le réglage que lorsqu'il change : quelqu'un qui le
+// désactive dans les réglages de son ordinateur n'est pas contredit au lancement suivant.
+function setStartup(wanted) {
+  if (!app.isPackaged) return;
+  const file = path.join(app.getPath('userData'), 'demarrage.txt');
+  try { if (fs.readFileSync(file, 'utf8') === String(wanted)) return; } catch { /* jamais réglé */ }
+  app.setLoginItemSettings({ openAtLogin: wanted });
+  fs.writeFileSync(file, String(wanted));
 }
 
 function createWindow() {
@@ -66,6 +77,7 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
       app.setBadgeCount(Number(count) || 0);
       if (win && !win.isFocused() && process.platform === 'win32') win.flashFrame(count > 0 && !quiet);
     });
+    ipcMain.on('startup', (_e, wanted) => setStartup(Boolean(wanted)));
     ipcMain.on('focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
     nativeTheme.themeSource = 'dark';

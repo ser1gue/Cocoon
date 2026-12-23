@@ -1,5 +1,5 @@
 'use strict';
-const { config, unread: setBadge, focus: focusWindow, zoom } = window.bureau;
+const { config, unread: setBadge, focus: focusWindow, zoom, startup } = window.bureau;
 const db = window.supabase.createClient(config.url, config.key, { auth: { detectSessionInUrl: false } });
 
 const $app = document.getElementById('app');
@@ -13,7 +13,7 @@ const RESEAUX = [
 const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🎉'];
 
 /* ---------- Réglages de l'administrateur ---------- */
-const DEFAUTS = { title: 'La famille', salon: 'Salon général', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, reseaux: RESEAUX.map(([k]) => k) };
+const DEFAUTS = { title: 'La famille', salon: 'Salon général', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
 const ACCENTS = { ambre: ['Ambre', '#ffc24b', '#2a1c00'], bleu: ['Bleu', '#7cc4ff', '#06213a'], vert: ['Vert', '#86e3a0', '#08260f'], rose: ['Rose', '#ff9ec4', '#3a0a20'], violet: ['Violet', '#c3a6ff', '#1e0e3f'], corail: ['Corail', '#ff9a7a', '#3a1206'] };
 // fond, cartes, survol, traits
 const FONDS = { gris: ['Gris', '#232427', '#303238', '#3b3e46', '#4a4d56'], nuit: ['Bleu nuit', '#161d2b', '#222c40', '#2e3a53', '#3f4d6b'], noir: ['Noir', '#0f0f10', '#1d1e20', '#2a2b2f', '#3b3d42'], foret: ['Vert forêt', '#17221c', '#223229', '#2e4237', '#40594b'], prune: ['Prune', '#241a26', '#342637', '#443249', '#5b4561'] };
@@ -26,6 +26,7 @@ const setting = (key) => {
   const v = S?.settings?.[key];
   if (key === 'reseaux') return Array.isArray(v) ? v : DEFAUTS.reseaux;
   if (key === 'logo') return isPicture(v) ? v : null;
+  if (key === 'demarrage') return v !== false;
   if (key === 'annonce') return typeof v === 'string' ? v.trim() : '';
   return typeof v === 'string' && v.trim() ? v.trim() : DEFAUTS[key];
 };
@@ -36,6 +37,7 @@ function applySettings() {
   const [, fond, carte, survol, trait] = pick(FONDS, setting('fond'), 'gris');
   for (const [k, v] of Object.entries({ '--accent': accent, '--sur-accent': onAccent, '--fond': fond, '--carte': carte, '--barre': carte, '--survol': survol, '--trait': trait, '--police': pick(POLICES, setting('police'), 'moderne')[1] })) root.setProperty(k, v);
   zoom(pick(TAILLES, setting('taille'), 'normale')[1]);
+  if (S?.settingsStamp) startup(setting('demarrage'));
 }
 
 let S = null; // état de la personne connectée
@@ -1182,6 +1184,7 @@ function helpPage() {
     part('En cas de souci',
       'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».',
       "«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.",
+      'Le logiciel s’ouvre tout seul quand l’ordinateur s’allume.',
       'Une notification s’affiche seulement pour un message privé, tant que le logiciel est ouvert, même réduit. Rien pour le salon général ni les groupes.'),
     h('p', { class: 'doux petit' }, `Version ${config.version}`));
 }
@@ -1254,7 +1257,7 @@ function settingsForm() {
   const form = h('form', { class: 'bloc reglages', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = new FormData(form);
     await store({ title: f.get('title').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
-      police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux') });
+      police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage') });
   }, err); } },
   h('h3', {}, 'Textes'),
   h('div', { class: 'deux' }, field('Titre en haut à gauche', { name: 'title', value: setting('title'), maxLength: 40 }), field('Nom du salon général', { name: 'salon', value: setting('salon'), maxLength: 40 })),
@@ -1266,6 +1269,8 @@ function settingsForm() {
   h('div', { class: 'options symboles' }, SYMBOLES.map((s) => option('radio', 'symbole', s, s === setting('symbole'), s))),
   h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Utiliser une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, 'Retirer l’image')),
+  h('h3', {}, 'Démarrage'),
+  h('div', { class: 'options' }, option('checkbox', 'demarrage', 'oui', setting('demarrage'), 'Ouvrir le logiciel quand l’ordinateur s’allume')),
   h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
   h('div', { class: 'options' }, RESEAUX.map(([k, label]) => option('checkbox', 'reseaux', k, setting('reseaux').includes(k), label))),
   err, h('div', { class: 'rang' }, save,
@@ -1286,12 +1291,24 @@ async function squareLogo(file) {
 
 /* ---------- Démarrage ---------- */
 db.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && S) setTimeout(leave, 0); });
+let retry = null, starting = false;
+function waitForServer() {
+  $app.replaceChildren(h('div', { class: 'vide' }, h('h2', {}, 'Le serveur ne répond pas'), h('p', {}, 'Vérifiez votre connexion Internet. Nouvel essai automatique dans quelques secondes.'), h('div', {}, h('button', { class: 'bouton', onclick: start }, 'Réessayer'))));
+  clearTimeout(retry);
+  retry = setTimeout(start, 5000);
+}
 async function start() {
-  const { data } = await db.auth.getSession();
-  if (!data.session) return showWelcome();
-  try { await enter(data.session, false); } catch (e) {
-    if (e.ready) { showWelcome(); return toast(e.message); }
-    $app.replaceChildren(h('div', { class: 'vide' }, h('h2', {}, 'Le serveur ne répond pas'), h('p', {}, 'Vérifiez votre connexion Internet.'), h('div', {}, h('button', { class: 'bouton', onclick: start }, 'Réessayer'))));
-  }
+  clearTimeout(retry);
+  if (starting || S) return;
+  starting = true;
+  if (!$app.hasChildNodes()) $app.replaceChildren(h('div', { class: 'vide' }, h('p', {}, 'Connexion en cours…')));
+  try {
+    const { data, error } = await db.auth.getSession();
+    // Session gardée mais impossible à renouveler faute de réseau : ce n'est pas une déconnexion.
+    if (!data.session) return /retryable|fetch/i.test(`${error?.name} ${error?.message}`) ? waitForServer() : showWelcome();
+    await enter(data.session, false);
+  } catch (e) {
+    if (e.ready) { showWelcome(); toast(e.message); } else waitForServer();
+  } finally { starting = false; }
 }
 start();
