@@ -118,3 +118,59 @@ test('vocaux et appels : réservés aux participants', async () => {
   assert.equal(rung?.conversation, dm);
   for (const c of [v, w, z]) await c.removeAllChannels();
 });
+
+test('photos, réactions, lecture privée et réglages', async () => {
+  const p = await join('Paul'), q = await join('Quentin'), r = await join('Rosa');
+  const admin = make();
+  assert.ifError((await admin.auth.signInWithPassword({ email: 'admin@example.com', password: 'motdepasse1' })).error);
+  const dm = (await p.rpc('open_direct', { other: q.id })).data;
+  // Photo : participants seulement
+  const data = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+  const sent = await p.rpc('send_photo', { cid: dm, data, w: 640, h: 480 }); assert.ifError(sent.error);
+  const msg = (await q.from('messages').select('*').eq('id', sent.data).single()).data;
+  assert.deepEqual([msg.body, msg.image_w, msg.image_h, msg.author_id, msg.reactions], ['Photo', 640, 480, p.id, {}]);
+  assert.equal((await q.from('message_image').select('data').eq('message_id', sent.data).single()).data.data, data);
+  assert.equal((await r.from('message_image').select('*')).data.length, 0);
+  assert.equal((await admin.from('message_image').select('*')).data.length, 0);
+  assert.ok((await r.rpc('send_photo', { cid: dm, data, w: 1, h: 1 })).error);
+  assert.ok((await make().rpc('send_photo', { cid: dm, data, w: 1, h: 1 })).error);
+  assert.ok((await p.from('message_image').insert({ message_id: sent.data, data })).error);
+  assert.ok((await p.from('messages').insert({ conversation_id: dm, body: 'x', image_w: 5 })).error);
+  for (const bad of [{ data: 'data:text/html;base64,AAAA', w: 1, h: 1 }, { data, w: 0, h: 1 }, { data: data + 'A'.repeat(700000), w: 1, h: 1 }]) assert.ok((await p.rpc('send_photo', { cid: dm, ...bad })).error);
+  // Réactions
+  assert.ifError((await q.rpc('react', { mid: sent.data, emoji: '❤️' })).error);
+  assert.ifError((await p.rpc('react', { mid: sent.data, emoji: '👍' })).error);
+  assert.ok((await q.rpc('react', { mid: sent.data, emoji: '<b>' })).error);
+  assert.ok((await r.rpc('react', { mid: sent.data, emoji: '👍' })).error);
+  assert.ok((await make().rpc('react', { mid: sent.data, emoji: '👍' })).error);
+  assert.ok((await q.from('messages').update({ reactions: {} }).eq('id', sent.data)).error);
+  const reactions = async () => (await p.from('messages').select('reactions').eq('id', sent.data).single()).data.reactions;
+  assert.deepEqual(await reactions(), { [p.id]: '👍', [q.id]: '❤️' });
+  await q.rpc('react', { mid: sent.data, emoji: null }); assert.deepEqual(await reactions(), { [p.id]: '👍' });
+  // Lecture : l'heure des autres n'existe nulle part côté membre, les compteurs restent justes
+  assert.ok((await p.from('conversation_members').select('last_read_at')).error);
+  assert.ok((await p.from('reads').select('*')).error);
+  const unread = async () => (await q.rpc('my_conversations')).data.find((c) => c.id === dm).unread;
+  assert.equal(await unread(), 1); await q.rpc('mark_read', { cid: dm }); assert.equal(await unread(), 0);
+  // Réglages : lus par la famille, modifiés par l'administrateur seul
+  assert.ok((await q.rpc('admin_set_settings', { new_data: { title: 'Pirate' } })).error);
+  assert.ok((await q.from('app_settings').update({ data: {} }).eq('id', true)).error);
+  assert.ok((await q.rpc('admin_stats')).error);
+  assert.ifError((await admin.rpc('admin_set_settings', { new_data: { title: 'Les Durand', salon: 'La table', annonce: 'Dimanche midi' } })).error);
+  assert.equal((await q.from('app_settings').select('data').single()).data.data.title, 'Les Durand');
+  assert.equal((await q.from('conversations').select('name').eq('kind', 'general').single()).data.name, 'La table');
+  assert.ok((await admin.rpc('admin_set_settings', { new_data: { title: 'x'.repeat(41) } })).error);
+  const anon = await make().from('app_settings').select('*'); assert.ok(anon.error || anon.data.length === 0);
+  assert.ifError((await admin.rpc('admin_set_settings', { new_data: {} })).error);
+  assert.equal((await q.from('conversations').select('name').eq('kind', 'general').single()).data.name, 'Salon général');
+  assert.ok((await admin.rpc('admin_stats')).data.photos >= 1);
+  // Suppression : la photo et les réactions disparaissent ; l'admin ne modère que le salon général
+  await admin.rpc('delete_message', { mid: sent.data }); assert.equal((await q.from('message_image').select('*')).data.length, 1);
+  await p.rpc('delete_message', { mid: sent.data }); assert.equal((await q.from('message_image').select('*')).data.length, 0);
+  assert.deepEqual(await reactions(), {});
+  const general = (await q.from('conversations').select('id').eq('kind', 'general').single()).data.id;
+  assert.ifError((await q.from('messages').insert({ conversation_id: general, body: 'à retirer' })).error);
+  const gid = (await q.from('messages').select('id').eq('body', 'à retirer').single()).data.id;
+  await r.rpc('delete_message', { mid: gid }); assert.equal((await q.from('messages').select('body').eq('id', gid).single()).data.body, 'à retirer');
+  await admin.rpc('delete_message', { mid: gid }); assert.equal((await q.from('messages').select('body').eq('id', gid).single()).data.body, '');
+});

@@ -1,5 +1,5 @@
 'use strict';
-const { config, unread: setBadge, focus: focusWindow } = window.bureau;
+const { config, unread: setBadge, focus: focusWindow, zoom } = window.bureau;
 const db = window.supabase.createClient(config.url, config.key, { auth: { detectSessionInUrl: false } });
 
 const $app = document.getElementById('app');
@@ -10,12 +10,40 @@ const RESEAUX = [
   ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['snapchat', 'Snapchat'],
   ['tiktok', 'TikTok'], ['x', 'X (Twitter)'], ['linkedin', 'LinkedIn'], ['discord', 'Discord'],
 ];
+const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🎉'];
+
+/* ---------- Réglages de l'administrateur ---------- */
+const DEFAUTS = { title: 'La famille', salon: 'Salon général', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, reseaux: RESEAUX.map(([k]) => k) };
+const ACCENTS = { ambre: ['Ambre', '#ffc24b', '#2a1c00'], bleu: ['Bleu', '#7cc4ff', '#06213a'], vert: ['Vert', '#86e3a0', '#08260f'], rose: ['Rose', '#ff9ec4', '#3a0a20'], violet: ['Violet', '#c3a6ff', '#1e0e3f'], corail: ['Corail', '#ff9a7a', '#3a1206'] };
+// fond, cartes, survol, traits
+const FONDS = { gris: ['Gris', '#232427', '#303238', '#3b3e46', '#4a4d56'], nuit: ['Bleu nuit', '#161d2b', '#222c40', '#2e3a53', '#3f4d6b'], noir: ['Noir', '#0f0f10', '#1d1e20', '#2a2b2f', '#3b3d42'], foret: ['Vert forêt', '#17221c', '#223229', '#2e4237', '#40594b'], prune: ['Prune', '#241a26', '#342637', '#443249', '#5b4561'] };
+const POLICES = { moderne: ['Moderne', 'Manrope, "Segoe UI", system-ui, sans-serif'], systeme: ['Celle de l’ordinateur', '"Segoe UI", system-ui, sans-serif'], lisible: ['Très lisible', 'Verdana, "DejaVu Sans", sans-serif'], classique: ['Classique', 'Georgia, "Times New Roman", serif'], ronde: ['Amusante', '"Comic Sans MS", "Comic Neue", cursive'] };
+const TAILLES = { petite: ['Petite', 0.9], normale: ['Normale', 1], grande: ['Grande', 1.15], tresgrande: ['Très grande', 1.3] };
+const SYMBOLES = ['🏠', '💬', '❤️', '🌳', '☀️', '⭐', '🎉', '🐶'];
+const pick = (table, key, fallback) => table[Object.hasOwn(table, key) ? key : fallback];
+const isPicture = (v) => typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+const setting = (key) => {
+  const v = S?.settings?.[key];
+  if (key === 'reseaux') return Array.isArray(v) ? v : DEFAUTS.reseaux;
+  if (key === 'logo') return isPicture(v) ? v : null;
+  if (key === 'annonce') return typeof v === 'string' ? v.trim() : '';
+  return typeof v === 'string' && v.trim() ? v.trim() : DEFAUTS[key];
+};
+const networks = () => RESEAUX.filter(([k]) => setting('reseaux').includes(k));
+function applySettings() {
+  const root = document.documentElement.style;
+  const [, accent, onAccent] = pick(ACCENTS, setting('accent'), 'ambre');
+  const [, fond, carte, survol, trait] = pick(FONDS, setting('fond'), 'gris');
+  for (const [k, v] of Object.entries({ '--accent': accent, '--sur-accent': onAccent, '--fond': fond, '--carte': carte, '--barre': carte, '--survol': survol, '--trait': trait, '--police': pick(POLICES, setting('police'), 'moderne')[1] })) root.setProperty(k, v);
+  zoom(pick(TAILLES, setting('taille'), 'normale')[1]);
+}
 
 let S = null; // état de la personne connectée
 const freshState = (me) => ({
   me, admin: false, people: new Map(), convs: [], view: 'home', current: null,
   msgs: new Map(), drafts: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
-  mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null,
+  mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
+  settings: {}, settingsStamp: null, photos: new Map(), picking: null, announced: undefined,
 });
 
 /* ---------- Petits outils ---------- */
@@ -36,6 +64,7 @@ function glyph(name) {
   const paths = {
     menu: 'M4 7h16M4 12h16M4 17h16',
     retour: 'M15 5l-7 7 7 7',
+    photo: 'M4 7h4l2-2h4l2 2h4v12H4ZM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z',
     micro: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3',
     telephone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
     lecture: 'M8 5l11 7-11 7Z',
@@ -154,12 +183,25 @@ function refreshStatuses() {
     if (el.title) el.title = STATUS[s];
     el.lastChild.textContent = STATUS[s];
   }
+  paintSalon();
+}
+// Le serveur coupe la liaison au-delà de 5 annonces de présence en 30 secondes (appels compris).
+const sent = [];
+function presenceWait() {
+  while (sent.length && Date.now() - sent[0] > 31000) sent.shift();
+  return sent.length < 4 ? 0 : 31000 - (Date.now() - sent[0]);
 }
 // Un membre invisible écoute sans s'annoncer : personne ne peut savoir qu'il est là.
 async function announce() {
   const channel = S?.presenceChannel;
   if (!channel || !S.presenceReady) return;
-  if (S.mood === 'invisible') await channel.untrack(); else await channel.track({ status: S.mood });
+  // On n'annonce que ce qui a changé, et pas trop vite.
+  clearTimeout(S.retry);
+  if (S.mood === S.announced) return;
+  const wait = presenceWait();
+  if (wait) { S.retry = setTimeout(announce, wait); return; }
+  S.announced = S.mood; sent.push(Date.now());
+  await (S.mood === 'invisible' ? channel.untrack() : channel.track({ status: S.mood }));
 }
 async function listenPresence() {
   const state = S;
@@ -173,17 +215,42 @@ async function listenPresence() {
     refreshStatuses();
   });
   channel.subscribe((s) => {
-    if (S !== state) return;
+    if (S !== state || state.presenceChannel !== channel) return;
     state.presenceReady = s === 'SUBSCRIBED';
     refreshStatuses();
-    if (state.presenceReady) announce();
+    if (state.presenceReady) { state.announced = undefined; announce(); }
+    // Liaison coupée par le serveur : on la rétablit une fois la limite passée.
+    else if (s === 'CLOSED') {
+      state.presenceChannel = null;
+      db.removeChannel(channel);
+      setTimeout(() => { if (S === state) listenPresence(); }, 31000);
+    }
   });
+  watchVocal();
+}
+/* Qui est dans le vocal du salon général : on écoute l'appel sans s'y annoncer. */
+function watchVocal() {
+  const state = S, cid = generalId();
+  if (!state || !cid || state.watcher || call?.cid === cid) return;
+  const channel = db.channel(`appel:${cid}`, { config: { private: true, presence: { key: state.me } } });
+  state.watcher = channel;
+  channel.on('presence', { event: 'sync' }, () => {
+    if (S !== state || state.watcher !== channel) return;
+    state.vocal = new Set(Object.keys(channel.presenceState()));
+    paintSalon();
+  });
+  channel.subscribe();
+}
+function unwatchVocal() {
+  if (!S?.watcher) return;
+  leaving = Promise.all([leaving, db.removeChannel(S.watcher)]);
+  S.watcher = null;
 }
 function setMood(mood) {
   S.mood = mood;
   localStorage.setItem(`statut:${S.me}`, mood);
   closeDialog(); refreshStatuses(); announce();
-  setBadge(S.convs.reduce((n, c) => n + c.unread, 0), mood === 'dnd');
+  setBadge(personalUnread(S.convs), mood === 'dnd');
 }
 function moodDialog() {
   const choice = (mood, text) => h('button', { class: `choix-statut ${S.mood === mood ? 'actif' : ''}`, 'aria-pressed': String(S.mood === mood), onclick: () => setMood(mood) },
@@ -241,6 +308,7 @@ async function enter(session, isNew) {
   S = state;
   try {
     await syncPeople();
+    await syncSettings();
     if (!person(S.me)) { await db.auth.signOut({ scope: 'local' }); throw problem("Ce compte n'a plus accès au logiciel."); }
     S.admin = await rpc('am_admin');
     await syncConversations(true);
@@ -255,11 +323,11 @@ async function enter(session, isNew) {
 }
 function leave() {
   if (S) {
-    clearTimeout(S.timer);
+    clearTimeout(S.timer); clearTimeout(S.retry);
     hangUp(); stopRinging(); cancelRecording(); stopVoice();
-    for (const channel of [S.channel, S.presenceChannel, S.ringChannel]) if (channel) db.removeChannel(channel);
+    for (const channel of [S.channel, S.presenceChannel, S.ringChannel, S.watcher]) if (channel) db.removeChannel(channel);
   }
-  S = null; setBadge(0); if ($dialog.open) closeDialog();
+  S = null; setBadge(0); applySettings(); if ($dialog.open) closeDialog();
   showWelcome();
 }
 function listen() {
@@ -267,7 +335,7 @@ function listen() {
   let pending;
   const poke = () => { clearTimeout(pending); pending = setTimeout(() => { if (S === state) sync(); }, 120); };
   state.channel = db.channel('famille');
-  for (const table of ['messages', 'conversations', 'conversation_members', 'profiles']) {
+  for (const table of ['messages', 'conversations', 'conversation_members', 'profiles', 'app_settings']) {
     state.channel.on('postgres_changes', { event: '*', schema: 'public', table }, poke);
   }
   state.channel.subscribe((status) => {
@@ -293,6 +361,8 @@ async function sync() {
     if (!person(S.me)) { await db.auth.signOut({ scope: 'local' }); return; }
     const convs = await syncConversations(false);
     if (S !== state) return;
+    const looks = await syncSettings();
+    if (S !== state) return;
     if (!S.convs.some((c) => c.id === S.current)) {
       S.current = S.convs.find((c) => c.kind === 'general').id;
       if (S.view === 'chat') { openConversation(S.current); return; }
@@ -300,7 +370,8 @@ async function sync() {
     if (!S.online) { S.online = true; renderBanner(); }
     if (S.view === 'chat' && S.current) await loadMessages(S.current);
     if (S !== state) return;
-    if (people || convs) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
+    if (looks && S.view !== 'chat' && S.view !== 'admin') renderPage();
+    if (people || convs || looks) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
   } finally {
@@ -323,6 +394,16 @@ async function syncPeople() {
   }
   return changed;
 }
+async function syncSettings() {
+  const state = S;
+  const { updated_at: stamp } = await ask(db.from('app_settings').select('updated_at').single());
+  if (S !== state || stamp === S.settingsStamp) return false;
+  const { data } = await ask(db.from('app_settings').select('data').single());
+  if (S !== state) return false;
+  S.settings = data; S.settingsStamp = stamp;
+  applySettings();
+  return true;
+}
 async function syncConversations(first) {
   const state = S;
   const rows = await rpc('my_conversations');
@@ -337,13 +418,15 @@ async function syncConversations(first) {
     S.known.set(c.id, c.unread);
   }
   S.convs = rows;
-  setBadge(rows.reduce((n, c) => n + c.unread, 0), S.mood === 'dnd');
+  setBadge(personalUnread(rows), S.mood === 'dnd');
   return before !== JSON.stringify(rows);
 }
+// Ni le salon général ni les groupes ne déclenchent de notification : seulement un message personnel.
+const personalUnread = (convs) => convs.reduce((n, c) => n + (c.kind === 'direct' ? c.unread : 0), 0);
 function notify(c) {
-  if (S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
+  if (c.kind !== 'direct' || S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
   const who = nameOf(c.last_author);
-  const n = new Notification(c.kind === 'direct' ? who : `${who} · ${convName(c)}`, { body: c.last_body, tag: c.id });
+  const n = new Notification(`Message de ${who}`, { body: c.last_body, tag: c.id });
   n.onclick = () => { focusWindow(); if (S) openConversation(c.id); };
 }
 window.addEventListener('focus', () => { if (S?.view === 'chat' && S.current) { markRead(S.current); } });
@@ -354,7 +437,7 @@ async function markRead(cid) {
   try { await rpc('mark_read', { cid }); } catch { return; }
   if (!S) return;
   const now = S.convs.find((x) => x.id === cid);
-  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(unreadCount(), S.mood === 'dnd'); refresh(); }
+  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(personalUnread(S.convs), S.mood === 'dnd'); refresh(); }
 }
 
 /* ---------- Cadre général : pas de barre, un bouton « Menu » et un retour vers l'accueil ---------- */
@@ -421,6 +504,7 @@ function renderPage() {
     const scroll = page.querySelector('.grille')?.scrollTop || 0;
     page.replaceChildren(h('div', { id: 'banner' }), homePage());
     page.querySelector('.grille').scrollTop = scroll;
+    paintSalon();
     return renderBanner();
   }
   if (S.view === 'chat') {
@@ -578,6 +662,7 @@ async function joinCall(cid, starting) {
   const current = { cid, muted: false, peers: new Map(), joined: Date.now(), stream: null, channel: null, ready: false };
   call = current;
   renderCall();
+  if (cid === generalId()) unwatchVocal();
   try {
     current.stream = await microphone();
     await db.realtime.setAuth();
@@ -609,6 +694,7 @@ async function joinCall(cid, starting) {
   channel.on('presence', { event: 'sync' }, async () => {
     if (call !== current) return;
     const there = channel.presenceState();
+    if (cid === generalId()) { S.vocal = new Set(Object.keys(there)); paintSalon(); }
     for (const id of current.peers.keys()) if (!there[id]) drop(id);
     for (const [id, list] of Object.entries(there)) {
       if (id === me || current.peers.has(id)) continue;
@@ -643,6 +729,7 @@ async function joinCall(cid, starting) {
     if (call !== current) return;
     if (s === 'SUBSCRIBED') {
       current.ready = true;
+      sent.push(Date.now());
       await channel.track({ joined: current.joined });
       renderCall();
       if (starting) {
@@ -665,6 +752,10 @@ function hangUp() {
   for (const peer of old.peers.values()) { peer.pc.close(); peer.audio.srcObject = null; }
   if (old.stream) stopTracks(old.stream);
   if (old.channel) leaving = db.removeChannel(old.channel);
+  if (S && old.cid === generalId()) {
+    S.vocal.delete(S.me);
+    leaving.then(watchVocal);
+  }
   renderCall();
 }
 function toggleMute() {
@@ -676,6 +767,7 @@ function toggleMute() {
 function renderCall() {
   const bar = document.getElementById('call');
   bar.hidden = !call;
+  paintSalon();
   if (!call || !S) return bar.replaceChildren();
   const conv = S.convs.find((c) => c.id === call.cid);
   const others = [...call.peers].map(([id, p]) => `${nameOf(id)}${p.state === 'failed' ? ' (connexion impossible)' : p.state === 'connected' ? '' : ' (connexion…)'}`);
@@ -697,7 +789,7 @@ function openConversation(id) {
 async function loadMessages(cid, older) {
   const state = S;
   const box = S.msgs.get(cid) || { list: [], end: false, loaded: false };
-  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
+  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
   if (older) q = q.lt('id', box.list[0].id);
   const rows = (await ask(q)).reverse();
   if (S !== state) return;
@@ -749,7 +841,9 @@ function renderChat(page) {
   input.addEventListener('input', () => { S.drafts.set(cid, input.value); grow(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
   const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)) }, glyph('micro'), 'Vocal');
-  const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, vocal, send);
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.value = ''; if (f) run(photo, () => offerPhoto(cid, f)); } });
+  const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click() }, glyph('photo'), 'Photo');
+  const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, photo, vocal, send);
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
     h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
     form);
@@ -769,18 +863,20 @@ function renderThread(older) {
   const out = [];
   if (!box.end) out.push(h('button', { class: 'lien plus', onclick: (e) => run(e.target, () => loadMessages(S.current, true)) }, 'Voir les messages plus anciens'));
   let last = null;
+  const general = S.current === generalId();
   for (const m of box.list) {
     const newDay = !last || new Date(last.created_at).toDateString() !== new Date(m.created_at).toDateString();
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
     const start = newDay || last.author_id !== m.author_id || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
     const mine = m.author_id === S.me;
-    const content = m.deleted_at ? 'Message supprimé' : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    const content = m.deleted_at ? 'Message supprimé' : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
     out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}` },
       start ? avatar(person(m.author_id)) : h('span', { class: 'vide-photo' }),
       h('div', { class: 'message' },
         start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, mine ? 'Vous' : nameOf(m.author_id)), h('time', { class: 'doux petit' }, hour(m.created_at))),
-        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''}`, title: hour(m.created_at) }, content)),
-      mine && !m.deleted_at ? h('button', {
+        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''}`, title: hour(m.created_at) }, content),
+        !m.deleted_at && reactionRow(m)),
+      !m.deleted_at && (mine || (S.admin && general)) ? h('button', {
         class: 'lien suppr', onclick: () => confirmDialog('Supprimer ce message ?', 'Il disparaîtra pour tout le monde.', 'Supprimer', async () => { await rpc('delete_message', { mid: m.id }); if (player?.id === m.id) stopVoice(); closeDialog(); await sync(); }),
       }, 'Supprimer') : null));
     last = m;
@@ -788,6 +884,72 @@ function renderThread(older) {
   el.replaceChildren(...out);
   paintVoice();
   el.scrollTop = older ? el.scrollHeight - fromBottom : atEnd ? el.scrollHeight : el.scrollHeight - fromBottom;
+}
+
+/* ---------- Photos ---------- */
+function photoData(id) {
+  const cache = S.photos;
+  if (!cache.has(id)) cache.set(id, ask(db.from('message_image').select('data').eq('message_id', id).single()).then((r) => r.data).catch((e) => { cache.delete(id); throw e; }));
+  return cache.get(id);
+}
+function photoBubble(m) {
+  const scale = Math.min(1, 340 / m.image_w, 320 / m.image_h);
+  const img = h('img', { alt: 'Photo', width: Math.round(m.image_w * scale), height: Math.round(m.image_h * scale) });
+  photoData(m.id).then((data) => { img.src = data; }, () => { img.alt = 'Photo indisponible'; });
+  return h('button', { type: 'button', class: 'vignette', 'aria-label': 'Agrandir la photo', onclick: (e) => run(e.currentTarget, () => showPhoto(m.id)) }, img);
+}
+async function showPhoto(id) {
+  const data = await photoData(id);
+  openDialog('Photo', h('img', { class: 'grande-photo', src: data, alt: 'Photo' }),
+    h('div', { class: 'fin' }, h('a', { class: 'bouton second', href: data, download: 'photo-famille.jpg' }, 'Enregistrer sur mon ordinateur'), h('button', { class: 'bouton', onclick: closeDialog }, 'Fermer')));
+  $dialog.classList.add('large-photo');
+}
+$dialog.addEventListener('close', () => $dialog.classList.remove('large-photo'));
+// Réduit la photo avant l'envoi : l'offre gratuite du serveur a une place limitée.
+async function shrinkPhoto(file) {
+  let img;
+  try { img = await createImageBitmap(file); } catch { throw problem('Cette image ne peut pas être lue. Essayez une photo JPG ou PNG.'); }
+  let side = 1280, quality = 0.82, data, w, h_;
+  do {
+    const scale = Math.min(1, side / Math.max(img.width, img.height));
+    w = Math.max(1, Math.round(img.width * scale)); h_ = Math.max(1, Math.round(img.height * scale));
+    const canvas = h('canvas', { width: w, height: h_ });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h_);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h_);
+    data = canvas.toDataURL('image/jpeg', quality);
+    side = Math.round(side * 0.85); quality = Math.max(0.6, quality - 0.06);
+  } while (data.length > 420000 && side > 300);
+  return { data, w, h: h_ };
+}
+async function offerPhoto(cid, file) {
+  const photo = await shrinkPhoto(file);
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  openDialog('Envoyer cette photo ?', h('img', { class: 'grande-photo', src: photo.data, alt: '' }), err,
+    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Annuler'),
+      h('button', { class: 'bouton envoyer-photo', onclick: (e) => run(e.currentTarget, async () => { await rpc('send_photo', { cid, ...photo }); closeDialog(); stuck = true; await sync(); }, err) }, 'Envoyer la photo')));
+}
+
+/* ---------- Réactions ---------- */
+async function reactTo(m, emoji) {
+  const mine = m.reactions?.[S.me];
+  const next = mine === emoji ? null : emoji;
+  await rpc('react', { mid: m.id, emoji: next });
+  if (!S) return;
+  const reactions = { ...m.reactions };
+  if (next) reactions[S.me] = next; else delete reactions[S.me];
+  m.reactions = reactions; S.picking = null;
+  renderThread();
+}
+function reactionRow(m) {
+  const given = new Map();
+  for (const [id, emoji] of Object.entries(m.reactions || {})) if (REACTIONS.includes(emoji)) given.set(emoji, [...(given.get(emoji) || []), id]);
+  const open = S.picking === m.id;
+  return h('div', { class: 'reactions' },
+    [...given].map(([emoji, ids]) => h('button', { type: 'button', class: `reaction ${ids.includes(S.me) ? 'mienne' : ''}`, title: ids.map((id) => (id === S.me ? 'Vous' : nameOf(id))).join(', '), onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, `${emoji} ${ids.length}`)),
+    open ? h('span', { class: 'palette' }, REACTIONS.map((emoji) => h('button', { type: 'button', 'aria-label': `Réagir ${emoji}`, onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, emoji))) : null,
+    h('button', { type: 'button', class: 'reagir', 'aria-expanded': String(open), 'aria-label': 'Réagir à ce message', title: 'Réagir', onclick: () => { S.picking = open ? null : m.id; renderThread(); } }, open ? '✕' : '☺'));
 }
 function linkify(text) {
   return text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => {
@@ -853,6 +1015,31 @@ function manageGroup(c) {
 /* ---------- Accueil et fiches ---------- */
 // Conversation privée qui attend une réponse de ma part, avec cette personne.
 const unreadFrom = (id) => S.convs.find((c) => c.kind === 'direct' && c.unread > 0 && c.member_ids.includes(id));
+const generalId = () => S?.convs.find((c) => c.kind === 'general')?.id;
+const logo = () => (setting('logo') ? h('img', { class: 'logo', src: setting('logo'), alt: '' }) : h('span', { class: 'logo', 'aria-hidden': 'true' }, setting('symbole')));
+const plural = (n) => (n > 1 ? `${n > 99 ? '99+' : n} nouveaux messages` : '1 nouveau message');
+function salonPanel() {
+  const c = S.convs.find((x) => x.kind === 'general');
+  const preview = c.last_deleted ? 'Message supprimé' : c.last_body ? `${c.last_author === S.me ? 'Vous' : nameOf(c.last_author)} : ${c.last_body}` : 'Aucun message pour le moment';
+  return h('section', { class: 'salon', 'aria-label': c.name },
+    logo(), h('h2', {}, c.name),
+    h('p', { class: `compte ${c.unread ? 'neuf' : ''}` }, c.unread ? plural(c.unread) : 'Aucun nouveau message'),
+    h('p', { class: 'apercu' }, preview),
+    h('button', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }, 'Ouvrir la discussion'),
+    h('button', { class: 'bouton appeler vocal-salon', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
+    h('p', { class: 'qui-parle doux petit' }));
+}
+// Tient à jour le bouton vocal du salon général sans redessiner l'accueil.
+function paintSalon() {
+  const button = S && document.querySelector('.vocal-salon');
+  if (!button) return;
+  const inside = call?.cid === generalId();
+  const there = [...S.vocal].filter((id) => id !== S.me);
+  button.disabled = inside;
+  button.replaceChildren(glyph('micro'), inside ? 'Vous êtes dans le vocal' : there.length ? `Rejoindre le vocal (${there.length})` : 'Parler en vocal');
+  button.classList.toggle('actif', there.length > 0);
+  document.querySelector('.qui-parle').textContent = there.length ? `En vocal : ${there.map(nameOf).join(', ')}` : '';
+}
 function homePage() {
   const waiting = S.convs.filter((c) => c.unread > 0);
   const total = unreadCount();
@@ -863,30 +1050,37 @@ function homePage() {
       h('span', { class: 'photo' }, avatar(p, 'portrait'), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
       h('span', { class: 'plaque' }, h('strong', {}, fullName(p)), status(p.id)));
   };
+  // Le salon général au milieu, la famille répartie de chaque côté.
+  const family = [...S.people.values()].sort(byName);
+  const half = Math.ceil(family.length / 2);
   return h('div', { class: 'accueil' },
-    h('header', { class: 'entete-accueil' }, h('h1', {}, 'La famille'),
-      total > 0 && h('button', { class: 'bouton second lire', onclick: read }, total > 1 ? `${total > 99 ? '99+' : total} nouveaux messages` : '1 nouveau message'),
+    h('header', { class: 'entete-accueil' }, h('h1', {}, setting('title')),
+      total > 0 && h('button', { class: 'bouton second lire', onclick: read }, plural(total)),
       h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
       h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu')),
-    h('div', { class: 'grille' }, h('div', { class: 'famille' }, [...S.people.values()].sort(byName).map(card))));
+    setting('annonce') && h('p', { class: 'annonce' }, linkify(setting('annonce'))),
+    h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''}` },
+      h('div', { class: 'cote' }, family.slice(0, half).map(card)), salonPanel(), h('div', { class: 'cote' }, family.slice(half).map(card)))));
 }
 function showPerson(id) {
   const p = person(id);
   if (!p) return;
   const out = (href, label) => h('a', { href, target: '_blank', rel: 'noreferrer' }, label);
-  const rows = [
-    ['Pseudo', p.full_name && p.pseudo],
+  const list = (rows) => h('dl', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+  const social = networks().map(([k, label]) => { const v = typeof p.socials[k] === 'string' ? p.socials[k] : ''; return [label, /^https?:\/\//i.test(v) ? out(v, v) : v]; }).filter(([, v]) => v);
+  const birthday = p.birthday && new Date(`${p.birthday}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const emergency = [
     ['Téléphone', p.phone && out(`tel:${p.phone.replace(/[^\d+]/g, '')}`, p.phone)],
     ['E-mail', p.contact_email && out(`mailto:${encodeURIComponent(p.contact_email).replace('%40', '@')}`, p.contact_email)],
-    ['Adresse', p.address],
-    ['Anniversaire', p.birthday && new Date(`${p.birthday}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })],
-    ...RESEAUX.map(([k, label]) => { const v = typeof p.socials[k] === 'string' ? p.socials[k] : ''; return [label, /^https?:\/\//i.test(v) ? out(v, v) : v]; }),
   ].filter(([, v]) => v);
-  openDialog(fullName(p), h('div', { class: 'rang' }, avatar(p, 'grand'), status(p.id)),
-    rows.length ? h('dl', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))) : h('p', { class: 'doux' }, id === S.me ? "Vous n'avez pas encore rempli vos coordonnées." : `${p.pseudo} n'a pas encore rempli ses coordonnées.`),
-    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer'),
-      id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, 'Modifier')
-        : h('button', { class: 'bouton', onclick: (e) => run(e.target, () => startDirect(id)) }, 'Écrire un message')));
+  openDialog(fullName(p), h('div', { class: 'rang' }, avatar(p, 'grand'), h('div', {}, status(p.id), p.full_name ? h('p', { class: 'doux' }, p.pseudo) : null)),
+    h('h3', {}, 'Réseaux sociaux'),
+    social.length ? list(social) : h('p', { class: 'doux' }, id === S.me ? "Vous n'en avez pas encore ajouté." : `${p.pseudo} n'en a pas encore ajouté.`),
+    birthday ? list([['Anniversaire', birthday]]) : null,
+    id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, 'Modifier ma fiche')
+      : h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }, 'Écrire un message'),
+    emergency.length ? h('div', { class: 'urgence' }, h('h3', {}, 'En cas d’urgence'), list(emergency)) : null,
+    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
 }
 
 /* ---------- Mon profil ---------- */
@@ -916,22 +1110,24 @@ function profilePage() {
     const f = Object.fromEntries(new FormData(form));
     const pseudo = f.pseudo.trim();
     if ([...pseudo].length < 2) throw problem('Le pseudo doit faire au moins 2 caractères.');
-    const socials = Object.fromEntries(RESEAUX.map(([k]) => [k, f[`s_${k}`].trim()]).filter(([, v]) => v));
+    // Les réseaux masqués par l'administrateur gardent leur valeur.
+    const socials = { ...person(S.me).socials };
+    for (const [k] of networks()) { const v = f[`s_${k}`].trim(); if (v) socials[k] = v; else delete socials[k]; }
     await ask(db.from('profiles').update({
       pseudo, avatar: picture, full_name: f.full_name.trim(), phone: f.phone.trim(), contact_email: f.contact_email.trim(),
-      address: f.address.trim(), birthday: f.birthday || null, socials,
+      birthday: f.birthday || null, socials,
     }).eq('id', S.me));
     await syncPeople(); toast('Profil enregistré');
   }, err); } },
   h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Choisir une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
   h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 })),
-  h('div', {}, h('h3', {}, 'Mes coordonnées'), h('p', { class: 'doux petit' }, 'Toute la famille peut les voir. Laissez vide ce que vous ne voulez pas partager.')),
+  h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' })),
+  h('div', {}, h('h3', {}, 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Laissez vide ce que vous ne voulez pas partager.')),
   h('div', { class: 'deux' },
-    field('Téléphone', { name: 'phone', value: p.phone, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, type: 'email', maxLength: 120 }),
-    field('Adresse', { name: 'address', value: p.address, rows: 2, maxLength: 300 }), field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' })),
+    field('Téléphone', { name: 'phone', value: p.phone, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, type: 'email', maxLength: 120 })),
   h('div', {}, h('h3', {}, 'Mes réseaux sociaux'), h('p', { class: 'doux petit' }, "Facultatif. Mettez un nom d'utilisateur ou un lien.")),
-  h('div', { class: 'deux' }, RESEAUX.map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }))),
+  h('div', { class: 'deux' }, networks().map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }))),
   err, h('div', {}, save));
 
   const err2 = h('p', { class: 'erreur', role: 'alert' });
@@ -954,7 +1150,11 @@ function helpPage() {
   const part = (title, ...items) => h('section', { class: 'bloc' }, h('h3', {}, title), h('ul', {}, items.map((t) => h('li', {}, t))));
   return h('div', { class: 'contenu aide' },
     part('Parler avec la famille',
+      'Le salon général est au milieu de l’accueil : «\u00a0Ouvrir la discussion\u00a0» pour écrire, «\u00a0Parler en vocal\u00a0» pour appeler toute la famille.',
       'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.',
+      'Le bouton «\u00a0Photo\u00a0» envoie une image. Cliquez sur une image reçue pour l’agrandir.',
+      'Sous un message, le petit visage ☺ permet de réagir sans écrire.',
+      'Personne ne voit si vous avez lu un message.',
       'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
       'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',
       'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.',
@@ -972,7 +1172,7 @@ function helpPage() {
       'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé, ou elle est en mode «\u00a0Invisible\u00a0».',
       'Pour changer le vôtre, cliquez dessus en haut à droite de l’accueil.'),
     part('Ma fiche',
-      "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom et vos coordonnées. Personne d'autre ne peut les modifier.",
+      "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom, vos réseaux sociaux et vos contacts d’urgence. Personne d'autre ne peut les modifier.",
       'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.'),
     part('Qui peut voir quoi',
       'Toute la famille voit les fiches et le salon général.',
@@ -982,7 +1182,7 @@ function helpPage() {
     part('En cas de souci',
       'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».',
       "«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.",
-      'Les notifications arrivent tant que le logiciel est ouvert, même réduit.'),
+      'Une notification s’affiche seulement pour un message privé, tant que le logiciel est ouvert, même réduit. Rien pour le salon général ni les groupes.'),
     h('p', { class: 'doux petit' }, `Version ${config.version}`));
 }
 
@@ -1004,7 +1204,14 @@ function adminPage() {
   const remove = (p) => confirmDialog(`Retirer ${p.pseudo} ?`, "Son compte et sa fiche seront effacés définitivement. Ses messages resteront, sous le nom «\u00a0Ancien membre\u00a0». Pensez à changer le code familial si cette personne le connaît.", 'Retirer du logiciel', async () => {
     await server({ action: 'remove_member', member: p.id }); closeDialog(); await sync();
   });
+  const used = h('p', {}, 'Calcul…');
+  run(null, async () => {
+    const s = await rpc('admin_stats');
+    used.textContent = `${Math.round(s.octets / 1e6)} Mo utilisés sur 500 Mo gratuits, dont ${s.photos} photo(s) et ${s.vocaux} message(s) vocal(aux).`;
+  }, err);
   return h('div', { class: 'contenu' },
+    settingsForm(),
+    h('section', { class: 'bloc' }, h('h3', {}, 'Place sur le serveur'), used),
     h('section', { class: 'bloc' }, h('p', { class: 'doux' }, 'Les autres membres ne voient pas cette page et ne savent pas qui la gère.'), h('h3', {}, 'Code familial'),
       h('p', {}, 'Il faut ce code pour créer un compte. Donnez-le seulement aux membres de la famille.'), code, err,
       h('div', { class: 'rang' }, h('button', { class: 'bouton', onclick: () => navigator.clipboard.writeText(code.textContent).then(() => toast('Code copié'), () => toast('Sélectionnez le code pour le copier')) }, 'Copier le code'), h('button', { class: 'bouton second', onclick: newCode }, 'Changer le code'))),
@@ -1016,7 +1223,65 @@ function adminPage() {
         "Mot de passe oublié : cliquez sur «\u00a0Mot de passe provisoire\u00a0» à côté de son pseudo et transmettez-lui le résultat.",
         "Retirer quelqu'un : cliquez sur «\u00a0Retirer\u00a0», puis changez le code familial.",
         "Si le code circule en dehors de la famille : cliquez sur «\u00a0Changer le code\u00a0».",
+        "Dans le salon général, vous pouvez supprimer le message de n'importe qui.",
         "Vous ne pouvez pas modifier la fiche des autres. Vous ne lisez pas non plus leurs conversations privées ici."].map((t) => h('li', {}, t)))));
+}
+
+// Ce que l'administrateur choisit s'applique à toute la famille.
+function settingsForm() {
+  let picture = setting('logo');
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  const save = h('button', { class: 'bouton', type: 'submit' }, 'Enregistrer pour toute la famille');
+  const option = (type, name, value, checked, ...content) => h('label', { class: 'option' }, h('input', { type, name, value, checked }), ...content);
+  const select = (name, table, fallback) => {
+    const el = h('select', { name }, Object.entries(table).map(([k, [label]]) => h('option', { value: k }, label)));
+    el.value = Object.hasOwn(table, setting(name)) ? setting(name) : fallback;
+    return el;
+  };
+  const swatch = (name, table, index, fallback) => h('div', { class: 'options' }, Object.entries(table).map(([k, row]) => {
+    const dot = h('span', { class: 'pion', 'aria-hidden': 'true' });
+    dot.style.background = row[index];
+    return option('radio', name, k, k === (Object.hasOwn(table, setting(name)) ? setting(name) : fallback), dot, row[0]);
+  }));
+  const preview = h('div', {});
+  const show = () => preview.replaceChildren(picture ? h('img', { class: 'logo', src: picture, alt: 'Image choisie' }) : h('span', { class: 'doux petit' }, 'Aucune image : le symbole est utilisé.'));
+  show();
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) run(null, async () => { picture = await squareLogo(file.files[0]); file.value = ''; show(); }, err); } });
+  const store = async (data) => {
+    await rpc('admin_set_settings', { new_data: data });
+    await sync(); renderPage(); toast('Réglages enregistrés pour toute la famille');
+  };
+  const form = h('form', { class: 'bloc reglages', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
+    const f = new FormData(form);
+    await store({ title: f.get('title').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
+      police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux') });
+  }, err); } },
+  h('h3', {}, 'Textes'),
+  h('div', { class: 'deux' }, field('Titre en haut à gauche', { name: 'title', value: setting('title'), maxLength: 40 }), field('Nom du salon général', { name: 'salon', value: setting('salon'), maxLength: 40 })),
+  field('Annonce affichée sur l’accueil', { name: 'annonce', rows: 2, maxLength: 300, value: setting('annonce'), placeholder: 'Repas dimanche chez Mamie à midi' }, 'Laissez vide pour ne rien afficher.'),
+  h('h3', {}, 'Couleur des boutons'), swatch('accent', ACCENTS, 1, 'ambre'),
+  h('h3', {}, 'Couleur du fond'), swatch('fond', FONDS, 2, 'gris'),
+  h('div', { class: 'deux' }, h('label', {}, 'Police d’écriture', select('police', POLICES, 'moderne')), h('label', {}, 'Taille du texte', select('taille', TAILLES, 'normale'))),
+  h('h3', {}, 'Logo du salon général'),
+  h('div', { class: 'options symboles' }, SYMBOLES.map((s) => option('radio', 'symbole', s, s === setting('symbole'), s))),
+  h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Utiliser une image'), file,
+    h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, 'Retirer l’image')),
+  h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
+  h('div', { class: 'options' }, RESEAUX.map(([k, label]) => option('checkbox', 'reseaux', k, setting('reseaux').includes(k), label))),
+  err, h('div', { class: 'rang' }, save,
+    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille et logo reprendront leur apparence de départ.', 'Revenir', async () => { await store({}); closeDialog(); }) }, 'Réglages d’origine')));
+  return form;
+}
+async function squareLogo(file) {
+  let img;
+  try { img = await createImageBitmap(file); } catch { throw problem('Cette image ne peut pas être lue. Essayez une photo JPG ou PNG.'); }
+  const side = Math.min(img.width, img.height), canvas = h('canvas', { width: 192, height: 192 });
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
+  let data = canvas.toDataURL('image/webp', 0.9);
+  for (let q = 0.8; data.length > 60000 && q > 0.3; q -= 0.1) data = canvas.toDataURL('image/webp', q);
+  return data;
 }
 
 /* ---------- Démarrage ---------- */
