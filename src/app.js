@@ -13,7 +13,7 @@ const RESEAUX = [
 const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🎉'];
 
 /* ---------- Réglages de l'administrateur ---------- */
-const DEFAUTS = { title: 'La famille', salon: 'Salon général', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
+const DEFAUTS = { title: 'La famille', salon: 'Salon général', soustitre: 'Tchat familial', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
 const ACCENTS = { ambre: ['Ambre', '#ffc24b', '#2a1c00'], bleu: ['Bleu', '#7cc4ff', '#06213a'], vert: ['Vert', '#86e3a0', '#08260f'], rose: ['Rose', '#ff9ec4', '#3a0a20'], violet: ['Violet', '#c3a6ff', '#1e0e3f'], corail: ['Corail', '#ff9a7a', '#3a1206'] };
 // fond, cartes, survol, traits
 const FONDS = { gris: ['Gris', '#232427', '#303238', '#3b3e46', '#4a4d56'], nuit: ['Bleu nuit', '#161d2b', '#222c40', '#2e3a53', '#3f4d6b'], noir: ['Noir', '#0f0f10', '#1d1e20', '#2a2b2f', '#3b3d42'], foret: ['Vert forêt', '#17221c', '#223229', '#2e4237', '#40594b'], prune: ['Prune', '#241a26', '#342637', '#443249', '#5b4561'] };
@@ -45,7 +45,7 @@ const freshState = (me) => ({
   me, admin: false, people: new Map(), convs: [], view: 'home', current: null,
   msgs: new Map(), drafts: new Map(), replies: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
   mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
-  settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), picking: null, announced: undefined,
+  settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
 });
 
 /* ---------- Petits outils ---------- */
@@ -154,10 +154,10 @@ function openDialog(title, ...content) {
 }
 const closeDialog = () => $dialog.close();
 $dialog.addEventListener('click', (e) => { if (e.target === $dialog) closeDialog(); });
-function confirmDialog(title, text, label, action) {
+function confirmDialog(title, text, label, action, cancel = closeDialog) {
   const err = h('p', { class: 'erreur', role: 'alert' });
   openDialog(title, h('p', {}, text), err, h('div', { class: 'fin' },
-    h('button', { class: 'bouton second', onclick: closeDialog }, 'Annuler'),
+    h('button', { class: 'bouton second', onclick: () => cancel() }, 'Annuler'),
     h('button', { class: 'bouton', onclick: (e) => run(e.target, async () => { await action(); }, err) }, label)));
 }
 
@@ -314,6 +314,7 @@ async function enter(session, isNew) {
     if (!person(S.me)) { await db.auth.signOut({ scope: 'local' }); throw problem("Ce compte n'a plus accès au logiciel."); }
     S.admin = await rpc('am_admin');
     await syncConversations(true);
+    await syncPolls();
   } catch (e) { S = null; throw e; }
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
   if (isNew) S.view = 'profile';
@@ -372,8 +373,13 @@ async function sync() {
     if (!S.online) { S.online = true; renderBanner(); }
     if (S.view === 'chat' && S.current) await loadMessages(S.current);
     if (S !== state) return;
+    // Après les messages : la carte du fil se met à jour avant le bandeau de l'accueil.
+    const polls = await syncPolls();
+    if (S !== state) return;
+    paintToday();
+    if (polls && $dialog.open && $dialog.querySelector('.sondages-encours')) pollsDialog();
     if (looks && S.view !== 'chat' && S.view !== 'admin') renderPage();
-    if (people || convs || looks) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
+    if (people || convs || looks || polls) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
   } finally {
@@ -881,7 +887,7 @@ function renderThread(older) {
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
     const start = newDay || last.author_id !== m.author_id || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
     const mine = m.author_id === S.me;
-    const content = m.deleted_at ? 'Message supprimé' : m.poll_id ? pollCard(m) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    const content = m.deleted_at ? 'Message supprimé' : m.poll_id ? pollCard(m.poll_id, m.body) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
     const quote = !m.deleted_at && m.quoted && h('button', { type: 'button', class: 'citation', title: 'Voir le message', onclick: () => showQuoted(m.quoted.id) },
       h('strong', {}, authorName(m.quoted.author_id)), h('span', {}, excerpt(m.quoted)));
     out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}`, 'data-id': m.id },
@@ -915,16 +921,34 @@ async function loadPolls(messages) {
   }
   return changed;
 }
-function pollCard(m) {
-  const p = S.polls.get(m.poll_id);
-  if (!p) return m.body;
-  const refreshPolls = async () => { if (await loadPolls([m]) && S?.view === 'chat') renderThread(); };
+// Les sondages encore ouverts, pour le bandeau de l'accueil.
+async function syncPolls() {
+  const state = S;
+  const { data, error } = await db.from('polls').select('id').eq('closed', false).order('id');
+  if (error) throw error;
+  const rows = data.length ? await rpc('get_polls', { ids: data.map((p) => p.id) }) : [];
+  if (S !== state) return false;
+  const before = JSON.stringify(S.open.map((id) => S.polls.get(id)));
+  for (const p of rows) S.polls.set(p.id, p);
+  S.open = rows.map((p) => p.id);
+  return JSON.stringify(rows) !== before;
+}
+// « inWindow » : la carte est dans la fenêtre des sondages en cours, où l'on revient après chaque action.
+function pollCard(id, fallback, inWindow) {
+  const p = S.polls.get(id);
+  if (!p) return fallback;
+  const back = inWindow ? pollsDialog : closeDialog;
+  const done = async () => {
+    await loadPolls([{ poll_id: p.id }]); await syncPolls();
+    if (S?.view === 'chat') renderThread(); else if (S?.view === 'home') renderPage();
+    back();
+  };
   const choice = (label, i) => {
     const share = p.counts && p.total ? Math.round((100 * p.counts[i]) / p.total) : null;
     const gauge = h('i', { class: 'jauge' });
     gauge.style.width = `${share || 0}%`;
     // Le vote est définitif : on le fait confirmer, pour éviter un clic par erreur.
-    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => confirmDialog(`Voter « ${label} » ?`, 'Votre vote est secret. Il ne pourra plus être changé.', 'Voter', async () => { await rpc('vote', { poll: p.id, pick: i }); closeDialog(); await refreshPolls(); }) },
+    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => confirmDialog(`Voter « ${label} » ?`, 'Votre vote est secret. Il ne pourra plus être changé.', 'Voter', async () => { await rpc('vote', { poll: p.id, pick: i }); await done(); }, back) },
       gauge, h('span', {}, label), share !== null && h('span', { class: 'voix' }, `${share} %`));
   };
   const count = p.total > 1 ? `${p.total} votes` : p.total ? '1 vote' : 'Aucun vote pour le moment';
@@ -935,7 +959,23 @@ function pollCard(m) {
     p.options.map(choice),
     h('p', { class: 'doux petit' }, p.voted && p.counts && !p.closed ? `✓ Vous avez voté · ${note}` : note),
     h('p', { class: 'doux petit avis' }, 'Vote secret : personne ne voit qui a voté quoi.'),
-    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); closeDialog(); await refreshPolls(); }) }, 'Terminer le sondage'));
+    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); await done(); }, back) }, 'Terminer le sondage'));
+}
+function pollsDialog() {
+  if (!S.open.length) return closeDialog();
+  openDialog(S.open.length > 1 ? 'Sondages en cours' : 'Sondage en cours',
+    h('div', { class: 'sondages-encours' }, S.open.map((id) => pollCard(id, null, true))),
+    h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+}
+function pollStrip() {
+  const polls = S.open.map((id) => S.polls.get(id)).filter(Boolean);
+  if (!polls.length) return null;
+  const todo = polls.filter((p) => !p.voted).length;
+  const many = polls.length > 1;
+  return h('button', { type: 'button', class: 'encours', onclick: pollsDialog },
+    h('span', { class: 'etiquette' }, many ? 'Sondages en cours' : 'Sondage en cours'),
+    h('strong', {}, many ? `${polls.length} sondages${todo ? `, ${todo} sans votre vote` : ''}` : polls[0].question),
+    h('span', { class: 'agir' }, todo ? 'Voter' : 'Voir'));
 }
 // Depuis « Mon profil », pour l'administrateur : la question, les choix, et c'est publié dans le salon.
 function pollDialog() {
@@ -1155,6 +1195,12 @@ function paintSalon() {
   button.classList.toggle('actif', there.length > 0);
   document.querySelector('.qui-parle').textContent = there.length ? `En vocal : ${there.map(nameOf).join(', ')}` : '';
 }
+const today = () => new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+// Le logiciel reste souvent ouvert plusieurs jours : la date de l'accueil suit.
+function paintToday() {
+  const el = document.querySelector('.entete-accueil .date-jour');
+  if (el) el.textContent = today();
+}
 function homePage() {
   const waiting = S.convs.filter((c) => c.unread > 0);
   const total = unreadCount();
@@ -1168,12 +1214,21 @@ function homePage() {
   // Le salon général au milieu, la famille répartie de chaque côté.
   const family = [...S.people.values()].sort(byName);
   const half = Math.ceil(family.length / 2);
+  // L'annonce qui répète la phrase sous le titre ne s'affiche pas deux fois.
+  const notice = setting('annonce');
+  const repeated = notice.toLocaleLowerCase('fr') === setting('soustitre').toLocaleLowerCase('fr');
   return h('div', { class: 'accueil' },
-    h('header', { class: 'entete-accueil' }, h('h1', {}, setting('title')),
-      total > 0 && h('button', { class: 'bouton second lire', onclick: read }, plural(total)),
-      h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
-      h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu')),
-    setting('annonce') && h('p', { class: 'annonce' }, linkify(setting('annonce'))),
+    h('header', { class: 'entete-accueil' },
+      h('p', { class: 'bonjour' }, h('strong', {}, `Bonjour ${nameOf(S.me)}`), h('span', { class: 'date-jour' }, today())),
+      h('div', { class: 'marque' }, h('span', { class: 'cocon', 'aria-hidden': 'true' }),
+        h('div', {}, h('h1', {}, setting('title')), h('p', { class: 'soustitre' }, setting('soustitre')))),
+      h('div', { class: 'commandes' },
+        total > 0 && h('button', { class: 'bouton second lire', onclick: read },
+          total > 1 ? [`${total > 99 ? '99+' : total} `, h('span', { class: 'long' }, 'nouveaux '), 'messages'] : ['1 ', h('span', { class: 'long' }, 'nouveau '), 'message']),
+        h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
+        h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu'))),
+    notice && !repeated && h('p', { class: 'annonce' }, linkify(notice)),
+    pollStrip(),
     h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''}` },
       h('div', { class: 'cote' }, family.slice(0, half).map(card)), salonPanel(), h('div', { class: 'cote' }, family.slice(half).map(card)))));
 }
@@ -1274,6 +1329,7 @@ function helpPage() {
       'Sous un message, le petit visage ☺ permet de réagir sans écrire.',
       '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.',
       'Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.',
+      'Quand un sondage est ouvert, «\u00a0Sondage en cours\u00a0» s’affiche en haut de l’accueil : cliquez dessus pour voter.',
       'Personne ne voit si vous avez lu un message.',
       'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
       'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',
@@ -1374,11 +1430,12 @@ function settingsForm() {
   };
   const form = h('form', { class: 'bloc reglages', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = new FormData(form);
-    await store({ title: f.get('title').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
+    await store({ title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
       police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage') });
   }, err); } },
   h('h3', {}, 'Textes'),
-  h('div', { class: 'deux' }, field('Titre en haut à gauche', { name: 'title', value: setting('title'), maxLength: 40 }), field('Nom du salon général', { name: 'salon', value: setting('salon'), maxLength: 40 })),
+  h('div', { class: 'deux' }, field('Titre de l’accueil', { name: 'title', value: setting('title'), maxLength: 40 }), field('Phrase sous le titre', { name: 'soustitre', value: setting('soustitre'), maxLength: 40 })),
+  field('Nom du salon général', { name: 'salon', value: setting('salon'), maxLength: 40 }),
   field('Annonce affichée sur l’accueil', { name: 'annonce', rows: 2, maxLength: 300, value: setting('annonce'), placeholder: 'Repas dimanche chez Mamie à midi' }, 'Laissez vide pour ne rien afficher.'),
   h('h3', {}, 'Couleur des boutons'), swatch('accent', ACCENTS, 1, 'ambre'),
   h('h3', {}, 'Couleur du fond'), swatch('fond', FONDS, 2, 'gris'),
