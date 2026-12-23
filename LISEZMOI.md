@@ -1,4 +1,4 @@
-# Logiciel Familial
+# Cocon
 Application de bureau (Electron) + serveur Supabase.
 - `src/` : l'application. `src/config.json` contient l'adresse du serveur et sa clé publique.
 - `serveur/schema.sql` : base et règles d'accès. `serveur/functions/famille/` : inscription et administration.

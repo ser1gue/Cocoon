@@ -7,10 +7,10 @@ NODE_OPTIONS="--require $PWD/build/sans-wine.js" npx electron-builder --win nsis
 npx electron-builder --mac dir --x64 --arm64 --publish never -c.directories.output=dist/mac > /tmp/mac.log 2>&1 & M=$!
 wait $W; wait $M
 pack() { # signature locale (sans compte Apple) : obligatoire pour les Mac à puce Apple
-  "${RCODESIGN:-rcodesign}" sign "dist/mac/$1/Logiciel Familial.app" > "/tmp/sign-$1.log" 2>&1
-  (cd "dist/mac/$1" && zip -qry "../../$2" "Logiciel Familial.app")
+  "${RCODESIGN:-rcodesign}" sign "dist/mac/$1/Cocon.app" > "/tmp/sign-$1.log" 2>&1
+  (cd "dist/mac/$1" && zip -qry "../../$2" "Cocon.app")
 }
-pack mac-arm64 Logiciel-Familial-Mac-puce-Apple.zip & A=$!
-pack mac Logiciel-Familial-Mac-Intel.zip & B=$!
+pack mac-arm64 Cocon-Mac-puce-Apple.zip & A=$!
+pack mac Cocon-Mac-Intel.zip & B=$!
 wait $A; wait $B
 ls -la dist/*.exe dist/*.zip

@@ -1,8 +1,8 @@
 {
   "name": "logiciel-familial",
-  "productName": "Logiciel Familial",
-  "version": "1.5.0",
-  "description": "Comptes, coordonnées et tchat pour la famille",
+  "productName": "Cocon",
+  "version": "1.6.0",
+  "description": "Cocon, le logiciel de la famille",
   "author": "Famille",
   "private": true,
   "main": "src/main.js",
@@ -35,7 +35,7 @@
       "installerLanguages": [
         "fr_FR"
       ],
-      "artifactName": "Logiciel-Familial-Windows.exe"
+      "artifactName": "Cocon-Windows.exe"
     },
     "mac": {
       "target": "dir",

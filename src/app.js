@@ -300,7 +300,7 @@ function showWelcome(mode = 'login') {
   err, submit,
   h('button', { type: 'button', class: 'lien', onclick: () => showWelcome(signup ? 'login' : 'signup') }, signup ? "J'ai déjà un compte" : 'Première fois ici ? Créer mon compte'),
   !signup && h('p', { class: 'doux petit' }, "Mot de passe oublié ? Demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel."));
-  $app.replaceChildren(h('main', { class: 'connexion' }, h('div', {}, h('h1', {}, 'Logiciel Familial'), form)));
+  $app.replaceChildren(h('main', { class: 'connexion' }, h('div', {}, h('h1', {}, 'Cocon'), form)));
   form.querySelector('input').focus();
 }
 

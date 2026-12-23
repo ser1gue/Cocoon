@@ -5,7 +5,11 @@ const { pathToFileURL } = require('url');
 
 const ROOT = __dirname;
 const { url: SERVER, key: KEY } = require('./config.json');
-if (process.env.FAMILLE_DATA && !app.isPackaged) app.setPath('userData', process.env.FAMILLE_DATA);
+// Avant la 1.6, le logiciel s'appelait « Logiciel Familial ». On garde ce dossier de données pour que
+// personne n'ait à se reconnecter après la mise à jour.
+const data = (!app.isPackaged && process.env.FAMILLE_DATA) || path.join(app.getPath('appData'), 'Logiciel Familial');
+fs.mkdirSync(data, { recursive: true });
+app.setPath('userData', data);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -24,15 +28,17 @@ function openOutside(target) {
 function setStartup(wanted) {
   if (!app.isPackaged) return;
   const file = path.join(app.getPath('userData'), 'demarrage.txt');
-  try { if (fs.readFileSync(file, 'utf8') === String(wanted)) return; } catch { /* jamais réglé */ }
+  // L'emplacement du logiciel fait partie du repère : s'il change (nouveau nom), on inscrit à nouveau.
+  const mark = `${wanted} ${process.execPath}`;
+  try { if (fs.readFileSync(file, 'utf8') === mark) return; } catch { /* jamais réglé */ }
   app.setLoginItemSettings({ openAtLogin: wanted });
-  fs.writeFileSync(file, String(wanted));
+  fs.writeFileSync(file, mark);
 }
 
 function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 760, minWidth: 860, minHeight: 560,
-    title: 'Logiciel Familial', backgroundColor: '#232427', show: false,
+    title: 'Cocon', backgroundColor: '#232427', show: false,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   win.once('ready-to-show', () => win.show());
