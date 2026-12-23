@@ -43,9 +43,9 @@ function applySettings() {
 let S = null; // état de la personne connectée
 const freshState = (me) => ({
   me, admin: false, people: new Map(), convs: [], view: 'home', current: null,
-  msgs: new Map(), drafts: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
+  msgs: new Map(), drafts: new Map(), replies: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
   mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
-  settings: {}, settingsStamp: null, photos: new Map(), picking: null, announced: undefined,
+  settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), picking: null, announced: undefined,
 });
 
 /* ---------- Petits outils ---------- */
@@ -337,7 +337,7 @@ function listen() {
   let pending;
   const poke = () => { clearTimeout(pending); pending = setTimeout(() => { if (S === state) sync(); }, 120); };
   state.channel = db.channel('famille');
-  for (const table of ['messages', 'conversations', 'conversation_members', 'profiles', 'app_settings']) {
+  for (const table of ['messages', 'conversations', 'conversation_members', 'profiles', 'app_settings', 'polls']) {
     state.channel.on('postgres_changes', { event: '*', schema: 'public', table }, poke);
   }
   state.channel.subscribe((status) => {
@@ -559,7 +559,9 @@ async function startRecording(cid, form) {
       bar.remove(); form.classList.remove('enregistre');
       if (!send || !chunks.length) return;
       try {
-        await rpc('send_voice', { cid, data: await asDataUrl(new Blob(chunks, { type: 'audio/webm;codecs=opus' })), ms: Math.max(ms, 1) });
+        const to = S.replies.get(cid);
+        const mid = await rpc('send_voice', { cid, data: await asDataUrl(new Blob(chunks, { type: 'audio/webm;codecs=opus' })), ms: Math.max(ms, 1) });
+        await attachReply(cid, mid, to);
         await sync();
       } catch (e) { toast(explain(e)); }
     };
@@ -791,7 +793,7 @@ function openConversation(id) {
 async function loadMessages(cid, older) {
   const state = S;
   const box = S.msgs.get(cid) || { list: [], end: false, loaded: false };
-  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
+  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions, poll_id, quoted:reply_to(id, author_id, body, deleted_at, audio_ms, image_w)').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
   if (older) q = q.lt('id', box.list[0].id);
   const rows = (await ask(q)).reverse();
   if (S !== state) return;
@@ -806,7 +808,9 @@ async function loadMessages(cid, older) {
   const wasLoaded = box.loaded;
   box.loaded = true;
   S.msgs.set(cid, box);
-  if (S.view === 'chat' && S.current === cid && (!wasLoaded || before !== JSON.stringify(box.list) || older)) {
+  const voted = await loadPolls(box.list);
+  if (S !== state) return;
+  if (S.view === 'chat' && S.current === cid && (!wasLoaded || voted || before !== JSON.stringify(box.list) || older)) {
     renderThread(older);
     if (box.list.at(-1)?.id !== newest) markRead(cid);
   }
@@ -834,22 +838,28 @@ function renderChat(page) {
     const body = input.value.trim();
     if (!body || send.disabled) return;
     run(send, async () => {
-      await ask(db.from('messages').insert({ conversation_id: cid, body }));
+      const to = S.replies.get(cid);
+      await ask(db.from('messages').insert({ conversation_id: cid, body, ...(to ? { reply_to: to.id } : {}) }));
       if (!S) return;
+      if (to) clearReply(cid, to);
       if (input.value.trim() === body) { input.value = ''; S.drafts.delete(cid); grow(); }
       await sync();
     });
   };
   input.addEventListener('input', () => { S.drafts.set(cid, input.value); grow(); });
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    if (e.key === 'Escape') clearReply(cid);
+  });
   const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)) }, glyph('micro'), 'Vocal');
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.value = ''; if (f) run(photo, () => offerPhoto(cid, f)); } });
   const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click() }, glyph('photo'), 'Photo');
   const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, photo, vocal, send);
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
     h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
+    h('div', { class: 'reponse-a', id: 'reponse', hidden: true }),
     form);
-  grow(); renderHead(); renderBanner(); renderThread(); stuck = true; input.focus();
+  grow(); renderHead(); renderBanner(); renderThread(); paintReply(); stuck = true; input.focus();
 }
 // Quand la fenêtre change de taille, on reste sur les derniers messages si on y était.
 let stuck = true;
@@ -871,12 +881,14 @@ function renderThread(older) {
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
     const start = newDay || last.author_id !== m.author_id || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
     const mine = m.author_id === S.me;
-    const content = m.deleted_at ? 'Message supprimé' : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
-    out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}` },
+    const content = m.deleted_at ? 'Message supprimé' : m.poll_id ? pollCard(m) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    const quote = !m.deleted_at && m.quoted && h('button', { type: 'button', class: 'citation', title: 'Voir le message', onclick: () => showQuoted(m.quoted.id) },
+      h('strong', {}, authorName(m.quoted.author_id)), h('span', {}, excerpt(m.quoted)));
+    out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}`, 'data-id': m.id },
       start ? avatar(person(m.author_id)) : h('span', { class: 'vide-photo' }),
       h('div', { class: 'message' },
         start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, mine ? 'Vous' : nameOf(m.author_id)), h('time', { class: 'doux petit' }, hour(m.created_at))),
-        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''}`, title: hour(m.created_at) }, content),
+        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''} ${!m.deleted_at && m.poll_id ? 'sondage' : ''}`, title: hour(m.created_at) }, quote, content),
         !m.deleted_at && reactionRow(m)),
       !m.deleted_at && (mine || (S.admin && general)) ? h('button', {
         class: 'lien suppr', onclick: () => confirmDialog('Supprimer ce message ?', 'Il disparaîtra pour tout le monde.', 'Supprimer', async () => { await rpc('delete_message', { mid: m.id }); if (player?.id === m.id) stopVoice(); closeDialog(); await sync(); }),
@@ -886,6 +898,106 @@ function renderThread(older) {
   el.replaceChildren(...out);
   paintVoice();
   el.scrollTop = older ? el.scrollHeight - fromBottom : atEnd ? el.scrollHeight : el.scrollHeight - fromBottom;
+}
+
+/* ---------- Sondages ---------- */
+// Les totaux et mon vote viennent du serveur ; les noms n'arrivent que chez l'administrateur.
+async function loadPolls(messages) {
+  const state = S;
+  const ids = [...new Set(messages.map((m) => m.poll_id).filter(Boolean))];
+  if (!ids.length) return false;
+  const rows = await rpc('get_polls', { ids });
+  if (S !== state) return false;
+  let changed = false;
+  for (const p of rows) {
+    if (JSON.stringify(S.polls.get(p.id)) !== JSON.stringify(p)) changed = true;
+    S.polls.set(p.id, p);
+  }
+  return changed;
+}
+function pollCard(m) {
+  const p = S.polls.get(m.poll_id);
+  if (!p) return m.body;
+  const refreshPolls = async () => { if (await loadPolls([m]) && S?.view === 'chat') renderThread(); };
+  const choice = (label, i) => {
+    const share = p.counts && p.total ? Math.round((100 * p.counts[i]) / p.total) : null;
+    const gauge = h('i', { class: 'jauge' });
+    gauge.style.width = `${share || 0}%`;
+    // Le vote est définitif : on le fait confirmer, pour éviter un clic par erreur.
+    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => confirmDialog(`Voter « ${label} » ?`, 'Votre vote est secret. Il ne pourra plus être changé.', 'Voter', async () => { await rpc('vote', { poll: p.id, pick: i }); closeDialog(); await refreshPolls(); }) },
+      gauge, h('span', {}, label), share !== null && h('span', { class: 'voix' }, `${share} %`));
+  };
+  const count = p.total > 1 ? `${p.total} votes` : p.total ? '1 vote' : 'Aucun vote pour le moment';
+  const note = p.counts || p.closed ? count : p.voted ? `✓ Vous avez voté. ${count} : les pourcentages s’affichent à partir de 3 votes.` : `${count}. Les pourcentages s’affichent après votre vote.`;
+  return h('div', { class: 'sondage-carte' },
+    h('p', { class: 'doux petit' }, p.closed ? 'Sondage terminé' : p.voted ? 'Sondage' : 'Sondage : touchez votre choix'),
+    h('h3', {}, p.question),
+    p.options.map(choice),
+    h('p', { class: 'doux petit' }, p.voted && p.counts && !p.closed ? `✓ Vous avez voté · ${note}` : note),
+    h('p', { class: 'doux petit avis' }, 'Vote secret : personne ne voit qui a voté quoi.'),
+    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); closeDialog(); await refreshPolls(); }) }, 'Terminer le sondage'));
+}
+// Depuis « Mon profil », pour l'administrateur : la question, les choix, et c'est publié dans le salon.
+function pollDialog() {
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  const choices = h('div', { class: 'choix-saisie' });
+  const add = h('button', { type: 'button', class: 'lien ajouter-choix', onclick: () => addChoice().focus() }, 'Ajouter un choix');
+  function addChoice() {
+    const label = field(`Choix ${choices.children.length + 1}`, { name: 'option', maxLength: 80 });
+    choices.append(label);
+    add.hidden = choices.children.length >= 12;
+    return label.querySelector('input');
+  }
+  addChoice(); addChoice();
+  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Publier dans le salon général');
+  const form = h('form', { class: 'bloc', onsubmit: (e) => { e.preventDefault(); run(ok, async () => {
+    const question = form.elements.question.value.trim();
+    const options = new FormData(form).getAll('option').map((o) => o.trim()).filter(Boolean);
+    if (!question) throw problem('Écrivez la question.');
+    if (options.length < 2) throw problem('Il faut au moins deux choix.');
+    await rpc('create_poll', { question, options });
+    closeDialog(); stuck = true; openConversation(generalId()); await sync();
+  }, err); } },
+  field('Question', { name: 'question', maxLength: 200 }), choices, h('div', {}, add),
+  h('p', { class: 'doux petit' }, 'Le vote est secret : personne, pas même vous, ne voit qui a voté quoi. La famille voit les pourcentages.'),
+  err, h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Annuler'), ok));
+  openDialog('Nouveau sondage', form);
+}
+
+/* ---------- Répondre à un message ---------- */
+const authorName = (id) => (id === S.me ? 'Vous' : nameOf(id));
+const excerpt = (m) => (m.deleted_at ? 'Message supprimé' : m.audio_ms ? 'Message vocal' : m.image_w ? 'Photo' : m.body);
+function paintReply() {
+  const bar = document.getElementById('reponse');
+  if (!bar) return;
+  const to = S.replies.get(S.current);
+  bar.hidden = !to;
+  if (!to) return bar.replaceChildren();
+  bar.replaceChildren(h('p', { class: 'texte' }, h('strong', {}, `Réponse à ${to.author_id === S.me ? 'vous-même' : nameOf(to.author_id)} : `), excerpt(to)),
+    h('button', { type: 'button', class: 'lien', onclick: () => clearReply(S.current) }, 'Annuler'));
+}
+function replyTo(m) {
+  S.replies.set(S.current, m);
+  paintReply();
+  document.querySelector('.ecrire textarea')?.focus();
+}
+// « only » : ne pas effacer une autre réponse commencée pendant l'envoi.
+function clearReply(cid, only) {
+  if (only && S.replies.get(cid) !== only) return;
+  S.replies.delete(cid);
+  paintReply();
+}
+async function attachReply(cid, mid, to) {
+  if (!to || !S) return;
+  clearReply(cid, to);
+  await rpc('set_reply', { mid, parent: to.id });
+}
+function showQuoted(id) {
+  const el = document.querySelector(`.msg[data-id="${Number(id)}"]`);
+  if (!el) return toast('Ce message est plus ancien : utilisez « Voir les messages plus anciens ».');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('repere');
+  setTimeout(() => el.classList.remove('repere'), 1800);
 }
 
 /* ---------- Photos ---------- */
@@ -930,7 +1042,7 @@ async function offerPhoto(cid, file) {
   const err = h('p', { class: 'erreur', role: 'alert' });
   openDialog('Envoyer cette photo ?', h('img', { class: 'grande-photo', src: photo.data, alt: '' }), err,
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Annuler'),
-      h('button', { class: 'bouton envoyer-photo', onclick: (e) => run(e.currentTarget, async () => { await rpc('send_photo', { cid, ...photo }); closeDialog(); stuck = true; await sync(); }, err) }, 'Envoyer la photo')));
+      h('button', { class: 'bouton envoyer-photo', onclick: (e) => run(e.currentTarget, async () => { const to = S.replies.get(cid); const mid = await rpc('send_photo', { cid, ...photo }); await attachReply(cid, mid, to); closeDialog(); stuck = true; await sync(); }, err) }, 'Envoyer la photo')));
 }
 
 /* ---------- Réactions ---------- */
@@ -950,6 +1062,7 @@ function reactionRow(m) {
   const open = S.picking === m.id;
   return h('div', { class: 'reactions' },
     [...given].map(([emoji, ids]) => h('button', { type: 'button', class: `reaction ${ids.includes(S.me) ? 'mienne' : ''}`, title: ids.map((id) => (id === S.me ? 'Vous' : nameOf(id))).join(', '), onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, `${emoji} ${ids.length}`)),
+    h('button', { type: 'button', class: 'repondre', onclick: () => replyTo(m) }, 'Répondre'),
     open ? h('span', { class: 'palette' }, REACTIONS.map((emoji) => h('button', { type: 'button', 'aria-label': `Réagir ${emoji}`, onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, emoji))) : null,
     h('button', { type: 'button', class: 'reagir', 'aria-expanded': String(open), 'aria-label': 'Réagir à ce message', title: 'Réagir', onclick: () => { S.picking = open ? null : m.id; renderThread(); } }, open ? '✕' : '☺'));
 }
@@ -1142,7 +1255,10 @@ function profilePage() {
   h('h3', {}, 'Mot de passe'),
   h('div', { class: 'deux' }, field('Nouveau mot de passe', { name: 'password', type: 'password', required: true, minLength: 8, maxLength: 72 }), field('Une deuxième fois', { name: 'again', type: 'password', required: true })),
   err2, h('div', {}, change));
-  return h('div', { class: 'contenu' }, form, pass,
+  return h('div', { class: 'contenu' },
+    S.admin && h('div', { class: 'bloc' }, h('div', {}, h('h3', {}, 'Sondages'), h('p', { class: 'doux petit' }, 'Posez une question à toute la famille, dans le salon général.')),
+      h('div', {}, h('button', { type: 'button', class: 'bouton nouveau-sondage', onclick: pollDialog }, 'Nouveau sondage'))),
+    form, pass,
     h('div', { class: 'bloc' }, h('div', {}, h('button', { class: 'bouton second', onclick: () => db.auth.signOut({ scope: 'local' }) }, 'Me déconnecter')),
       !S.admin && h('div', {}, h('button', { class: 'lien danger', onclick: () => confirmDialog('Supprimer votre compte ?', 'Votre compte et votre fiche seront effacés définitivement. Vos messages resteront, sous le nom «\u00a0Ancien membre\u00a0».', 'Supprimer mon compte', async () => { await server({ action: 'delete_me' }); await db.auth.signOut({ scope: 'local' }); }) }, 'Supprimer mon compte'))));
 }
@@ -1156,6 +1272,8 @@ function helpPage() {
       'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.',
       'Le bouton «\u00a0Photo\u00a0» envoie une image. Cliquez sur une image reçue pour l’agrandir.',
       'Sous un message, le petit visage ☺ permet de réagir sans écrire.',
+      '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.',
+      'Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.',
       'Personne ne voit si vous avez lu un message.',
       'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
       'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',

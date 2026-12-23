@@ -174,3 +174,62 @@ test('photos, réactions, lecture privée et réglages', async () => {
   await r.rpc('delete_message', { mid: gid }); assert.equal((await q.from('messages').select('body').eq('id', gid).single()).data.body, 'à retirer');
   await admin.rpc('delete_message', { mid: gid }); assert.equal((await q.from('messages').select('body').eq('id', gid).single()).data.body, '');
 });
+
+test('sondages : vote secret pour tous, pourcentages après le vote', async () => {
+  const s = await join('Samia'), t = await join('Theo'), u = await join('Ugo'), admin = make();
+  assert.ifError((await admin.auth.signInWithPassword({ email: 'admin@example.com', password: 'motdepasse1' })).error);
+  // Seul l'administrateur publie, avec une question et de 2 à 12 choix
+  assert.ok((await s.rpc('create_poll', { question: 'Pirate ?', options: ['oui', 'non'] })).error);
+  assert.ok((await make().rpc('create_poll', { question: 'Pirate ?', options: ['oui', 'non'] })).error);
+  for (const bad of [{ question: ' ', options: ['a', 'b'] }, { question: 'Q', options: ['a', ' '] }, { question: 'Q', options: Array.from({ length: 13 }, (_, i) => `${i}`) }, { question: 'Q', options: ['a', 'x'.repeat(81)] }]) assert.ok((await admin.rpc('create_poll', bad)).error);
+  assert.ifError((await admin.rpc('create_poll', { question: ' Dimanche ? ', options: ['Oui', ' Non ', ''] })).error);
+  const msg = (await s.from('messages').select('*').eq('body', 'Sondage : Dimanche ?').single()).data;
+  const pid = msg.poll_id; assert.ok(pid);
+  const see = async (c) => (await c.rpc('get_polls', { ids: [pid] })).data[0];
+  assert.deepEqual(await see(s), { id: pid, question: 'Dimanche ?', options: ['Oui', 'Non'], closed: false, voted: false, total: 0, counts: null });
+  // Un seul vote, définitif ; les totaux à partir de 3 votes, et seulement pour qui a voté
+  assert.ifError((await s.rpc('vote', { poll: pid, pick: 0 })).error);
+  assert.match((await s.rpc('vote', { poll: pid, pick: 1 })).error.message, /déjà voté/);
+  assert.ifError((await t.rpc('vote', { poll: pid, pick: 1 })).error);
+  assert.deepEqual([(await see(t)).counts, (await see(t)).total, (await see(t)).voted], [null, 2, true]);
+  for (const pick of [-1, 2]) assert.ok((await u.rpc('vote', { poll: pid, pick })).error);
+  assert.ok((await make().rpc('vote', { poll: pid, pick: 0 })).error);
+  assert.ifError((await u.rpc('vote', { poll: pid, pick: 1 })).error);
+  assert.deepEqual((await see(t)).counts, [1, 2]);
+  // L'administrateur voit exactement la même chose que les autres : ni noms, ni totaux avant d'avoir voté
+  const boss = await see(admin); assert.deepEqual([boss.counts, boss.voted, Object.keys(boss).sort()], [null, false, ['closed', 'counts', 'id', 'options', 'question', 'total', 'voted']]);
+  for (const c of [t, admin]) for (const table of ['ballots', 'tallies']) assert.ok((await c.from(table).select('*')).error);
+  assert.ok((await t.from('polls').update({ question: 'x' }).eq('id', pid)).error);
+  assert.ok((await t.from('messages').insert({ conversation_id: msg.conversation_id, body: 'x', poll_id: pid })).error);
+  const anon = await make().from('polls').select('*'); assert.ok(anon.error || anon.data.length === 0);
+  assert.ok((await make().rpc('get_polls', { ids: [pid] })).error);
+  // Fin du sondage (résultats pour tous), puis suppression
+  assert.ok((await t.rpc('close_poll', { poll: pid })).error);
+  assert.ifError((await admin.rpc('close_poll', { poll: pid })).error);
+  assert.deepEqual((await see(admin)).counts, [1, 2]);
+  assert.ok((await admin.rpc('vote', { poll: pid, pick: 0 })).error);
+  await t.rpc('delete_message', { mid: msg.id }); assert.equal((await see(t)).id, pid);
+  await admin.rpc('delete_message', { mid: msg.id }); assert.deepEqual((await t.rpc('get_polls', { ids: [pid] })).data, []);
+});
+
+test('répondre à un message : même conversation seulement', async () => {
+  const k = await join('Karim'), l = await join('Lea'), m = await join('Malo');
+  const dm = (await k.rpc('open_direct', { other: l.id })).data, other = (await k.rpc('open_direct', { other: m.id })).data;
+  const first = (await l.from('messages').insert({ conversation_id: dm, body: 'Qui vient ?' }).select('id').single()).data.id;
+  assert.ifError((await k.from('messages').insert({ conversation_id: dm, body: 'Moi', reply_to: first })).error);
+  const seen = (await l.from('messages').select('body, reply_to, quoted:reply_to(id, author_id, body)').eq('body', 'Moi').single()).data;
+  assert.deepEqual(seen.quoted, { id: first, author_id: l.id, body: 'Qui vient ?' });
+  // Pas de réponse vers une autre conversation
+  assert.ok((await k.from('messages').insert({ conversation_id: other, body: 'fuite', reply_to: first })).error);
+  assert.ok((await m.from('messages').insert({ conversation_id: other, body: 'fuite', reply_to: first })).error);
+  // Vocal ou photo : rattaché après coup, par son auteur seulement
+  const data = 'data:audio/webm;codecs=opus;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH=';
+  const voice = (await k.rpc('send_voice', { cid: dm, data, ms: 1000 })).data;
+  const reply = async () => (await k.from('messages').select('reply_to').eq('id', voice).single()).data.reply_to;
+  await l.rpc('set_reply', { mid: voice, parent: first }); assert.equal(await reply(), null);
+  assert.ifError((await k.rpc('set_reply', { mid: voice, parent: first })).error); assert.equal(await reply(), first);
+  const elsewhere = (await k.from('messages').insert({ conversation_id: other, body: 'ailleurs' }).select('id').single()).data.id;
+  const second = (await k.rpc('send_voice', { cid: dm, data, ms: 1000 })).data;
+  assert.ok((await k.rpc('set_reply', { mid: second, parent: elsewhere })).error);
+  assert.ok((await k.from('messages').update({ reply_to: null }).eq('id', voice)).error);
+});
