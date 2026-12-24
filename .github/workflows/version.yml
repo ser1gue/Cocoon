@@ -1,0 +1,20 @@
+# Fabrique l'installateur Windows et publie la version : les logiciels déjà installés la prennent tout seuls.
+name: Publier une version
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run publier
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

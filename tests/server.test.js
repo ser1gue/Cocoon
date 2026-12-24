@@ -17,8 +17,8 @@ test('confidentialité et droits', async () => {
   const anon = make();
   const a = await join('Admin'), b = await join('Bruno'), c = await join('Chloe');
   // Inscriptions refusées
-  for (const [x, re] of [[{ code: CODE, email: 'v@x.fr', password: 'motdepasse1', pseudo: 'Vieux' }, /téléphone est obligatoire/], [{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
-    assert.match((await fn(anon, { action: 'register', ...(x.pseudo === 'Vieux' ? {} : { phone: '0612345678' }), ...x })).error, re);
+  for (const [x, re] of [[{ code: CODE, password: 'motdepasse1', full_name: 'Sans Contact' }, /e-mail ou un numéro/], [{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
+    assert.match((await fn(anon, { action: 'register', ...(x.full_name === 'Sans Contact' ? {} : { phone: '0612345678' }), ...x })).error, re);
   // Un compte créé sans le code (inscription directe) ne voit rien
   const s = make(); const su = await s.auth.signUp({ email: 'intrus@example.com', password: 'motdepasse1' });
   for (const cl of [anon, s]) for (const t of ['profiles', 'messages', 'conversations', 'conversation_members']) { const r = await cl.from(t).select('*'); assert.ok(r.error || r.data.length === 0, t); }
@@ -295,7 +295,7 @@ test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
   assert.ok((await nina.from('bots').insert({ name: 'Pirate', message: 'x' })).error);
   for (const bad of [{ name: 'x' }, { message: ' ' }, { times: [] }, { times: ['25:00'] }, { times: ['12:02'] }]) assert.ok((await admin.rpc('admin_save_bot', { bot: { ...good, ...bad } })).error, JSON.stringify(bad));
   const seeded = (await admin.from('bots').select('*').order('id')).data;
-  assert.deepEqual(seeded.slice(0, 2).map((b) => [b.name, b.times, b.on_poll, b.profile_reminder]), [['Robot Cocon', ['11:00', '18:00'], false, true], ['Robot Cocon', [], true, false]]);
+  assert.deepEqual(seeded.slice(0, 2).map((b) => [b.name, b.times, b.on_poll, b.profile_reminder]), [['Robot Cocoon', ['11:00', '18:00'], false, true], ['Robot Cocoon', [], true, false]]);
   const chef = (await admin.rpc('admin_save_bot', { bot: good })).data; assert.ok(chef);
   // Ils parlent à l'heure prévue (heure de Paris), une seule fois
   const before = (await lines()).length;
@@ -305,7 +305,7 @@ test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
   sql("select private.run_bots('2027-01-15 15:45:00 Europe/Paris')");
   sql("select private.run_bots('2027-01-15 18:00:00 Europe/Paris')");
   const said = (await lines()).slice(before);
-  assert.deepEqual(said.map((m) => [m.bot_name, m.bot_emoji, m.robot, m.author_id]), [['Robot Cocon', '', true, null], ['Chef', '🍲', true, null], ['Robot Cocon', '', true, null]]);
+  assert.deepEqual(said.map((m) => [m.bot_name, m.bot_emoji, m.robot, m.author_id]), [['Robot Cocoon', '', true, null], ['Chef', '🍲', true, null], ['Robot Cocoon', '', true, null]]);
   assert.ok(!said[0].body.includes('profil')); assert.ok(said[2].body.includes('compléter votre profil'));
   // En pause, puis supprimé
   assert.ifError((await admin.rpc('admin_save_bot', { bot: { ...good, id: chef, active: false } })).error);
@@ -327,7 +327,7 @@ test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
   assert.ok((await paul.rpc('admin_edit_message', { mid: mine, new_body: 'pirate' })).error);
   assert.ok((await nina.rpc('admin_edit_message', { mid: mine, new_body: 'pirate' })).error);
   assert.ok((await nina.from('messages').update({ body: 'x' }).eq('id', mine)).error);
-  assert.ok((await nina.from('messages').insert({ conversation_id: general, body: 'x', bot_name: 'Robot Cocon' })).error);
+  assert.ok((await nina.from('messages').insert({ conversation_id: general, body: 'x', bot_name: 'Robot Cocoon' })).error);
   assert.ok((await nina.from('messages').insert({ conversation_id: general, body: 'x', edited_by_admin: true })).error);
   const read = async () => (await nina.from('messages').select('body, edited_by_admin, author_id').eq('id', mine).single()).data;
   assert.ifError((await admin.rpc('admin_edit_message', { mid: mine, new_body: 'bonjour' })).error);
@@ -349,4 +349,27 @@ test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
   assert.deepEqual(card, { pseudo: 'Ninette', city: 'Lyon', postcode: '69001', full_name: 'Noemie Test' });
   assert.ok((await admin.rpc('admin_update_profile', { member: nina.id, changes: { avatar: 'https://x/y.png' } })).error);
   for (const f of ['admin_save_bot', 'admin_delete_bot', 'admin_edit_message', 'admin_update_profile', 'admin_edit_poll']) assert.equal(sql(`select has_function_privilege('anon', oid, 'execute') from pg_proc where proname = '${f}'`), 'f', f);
+});
+
+test('version 2.0 : code vérifié seul, inscription par numéro, pseudo tiré du prénom', async () => {
+  const anon = make();
+  assert.deepEqual(await fn(anon, { action: 'check_code', code: `  ${CODE.toLowerCase()} ` }), { ok: true });
+  assert.match((await fn(anon, { action: 'check_code', code: 'faux-code' })).error, /code familial/);
+  const signUp = async (more, login) => {
+    const c = make();
+    assert.deepEqual(await fn(c, { action: 'register', code: CODE, password: 'motdepasse1', ...more }), { ok: true });
+    const { data, error } = await c.auth.signInWithPassword({ email: login, password: 'motdepasse1' }); assert.ifError(error);
+    assert.ifError((await boss.rpc('admin_approve', { member: data.user.id })).error);
+    return (await c.from('profiles').select('pseudo, full_name, phone, contact_email').eq('id', data.user.id).single()).data;
+  };
+  // Les trois écritures d'un même numéro donnent le même compte.
+  assert.deepEqual(await signUp({ full_name: 'Zoé  Martin', phone: '07 11 22 33 44' }, 'tel-33711223344@cocoon.invalid'),
+    { pseudo: 'Zoé', full_name: 'Zoé  Martin', phone: '07 11 22 33 44', contact_email: '' });
+  for (const phone of ['+33 7 11 22 33 44', '0033 7 11.22.33.44', '+33 (0)7 11 22 33 44']) {
+    assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Autre Personne', phone })).error, /existe déjà avec ce numéro/);
+  }
+  assert.equal((await signUp({ full_name: 'Zoé Durand', email: 'Zoe.Durand@example.com' }, 'zoe.durand@example.com')).pseudo, 'Zoé 2');
+  assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Faux Numéro', phone: 'abc' })).error, /numéro de téléphone n'est pas valide/);
+  assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Faux', email: 'tel-33700000000@cocoon.invalid' })).error, /e-mail n'est pas valide/);
+  assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', phone: '0700000000' })).error, /prénom et votre nom/);
 });

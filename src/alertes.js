@@ -22,6 +22,9 @@ const soundMessage = () => play([[740, 0, 0.18], [988, 0.16, 0.35]], 0.22, 'sine
 // Quatre notes montantes, nettement plus fortes, pour un nouveau sondage.
 const soundPoll = () => play([[523, 0, 0.2], [659, 0.18, 0.2], [784, 0.36, 0.2], [1047, 0.54, 0.6]], 0.55, 'triangle');
 
+// Trois notes qui reviennent, pour une annonce de la famille.
+const soundNotice = () => play([[880, 0, 0.18], [660, 0.2, 0.18], [880, 0.4, 0.55]], 0.45, 'triangle');
+
 // La pastille posée sur l'icône de la barre des tâches de Windows.
 function badgeImage(count) {
   const canvas = document.createElement('canvas');

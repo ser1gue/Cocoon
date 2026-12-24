@@ -5,6 +5,19 @@
 // La mention est ajoutée par le serveur au bout des messages des autres que l'administrateur retouche.
 const sansMention = (text) => String(text ?? '').replace(/\n?\(modifié par l'administrateur\)\s*$/, '');
 
+/* ---------- Annonce ---------- */
+// « Envoyer une notification » : une alerte avec un son chez toute la famille.
+const caseNotifier = () => h('label', { class: 'coche-ligne' }, h('input', { type: 'checkbox', name: 'notifier' }), 'Envoyer une notification à toute la famille');
+// Ce qui change quand l'annonce est enregistrée. La date sert à afficher « Nouveau » et à ne prévenir qu'une fois.
+function nouvelleAnnonce(text, prevenir) {
+  const now = new Date().toISOString();
+  return {
+    annonce: text,
+    ...(text !== setting('annonce') ? { annonce_date: now } : {}),
+    ...(prevenir && text ? { annonce_date: now, annonce_notif: now, annonce_par: S.me } : {}),
+  };
+}
+
 /* ---------- Textes réécrits ---------- */
 const DEFS = new Map();
 // Le texte choisi par l'administrateur, sinon celui d'origine.
@@ -86,9 +99,9 @@ function modifier(cle) {
 // Une fenêtre avec un formulaire : « Annuler » et « Enregistrer », l'erreur affichée au-dessus.
 function editDialog(title, fields, save, extra) {
   const err = h('p', { class: 'erreur', role: 'alert' });
-  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Enregistrer');
+  const ok = h('button', { class: 'bouton', type: 'submit' }, ico('coche'), 'Enregistrer');
   const form = h('form', { class: 'edition-fiche', onsubmit: (e) => { e.preventDefault(); run(ok, () => save(form), err); } },
-    ...fields, err, h('div', { class: 'fin' }, extra, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Annuler'), ok));
+    ...fields, err, h('div', { class: 'fin' }, extra, fermer('Annuler'), ok));
   openDialog(title, form);
   form.querySelector('input:not([type=radio]):not([type=file]), textarea')?.focus();
   return err;
@@ -110,15 +123,19 @@ function editTexte(key) {
     if (!value || value === def) delete textes[key]; else textes[key] = value;
     await saveSettings({ textes });
   };
-  editDialog('Modifier ce texte', [field('Texte', { name: 'texte', rows: def.length > 50 ? 4 : 2, maxLength: 300, value: mot(key, def) })],
+  editDialog('Modifier ce texte', [champSmileys(field('Texte', { name: 'texte', rows: def.length > 50 ? 4 : 2, maxLength: 300, value: mot(key, def) }))],
     (form) => put(form.elements.texte.value.trim()),
     h('button', { type: 'button', class: 'lien origine', onclick: (e) => run(e.currentTarget, () => put('')) }, 'Texte d’origine'));
 }
 const REGLAGES = { title: ['Titre de l’accueil', 40], soustitre: ['Phrase sous le titre', 40], salon: ['Nom du salon général', 40], annonce: ['Annonce affichée sur l’accueil', 300] };
 function editReglage(key) {
   const [label, max] = REGLAGES[key];
-  editDialog('Modifier', [field(label, { name: 'valeur', maxLength: max, value: setting(key), ...(max > 40 ? { rows: 3 } : {}) }, key === 'annonce' ? 'Laissez vide pour ne rien afficher.' : null)],
-    (form) => saveSettings({ [key]: form.elements.valeur.value.trim() }));
+  const annonce = key === 'annonce';
+  editDialog('Modifier', [champSmileys(field(label, { name: 'valeur', maxLength: max, value: setting(key), ...(max > 40 ? { rows: 3 } : {}) }, annonce ? 'Laissez vide pour ne rien afficher.' : null)), annonce && caseNotifier()],
+    (form) => {
+      const value = form.elements.valeur.value.trim();
+      return saveSettings(annonce ? nouvelleAnnonce(value, form.elements.notifier.checked) : { [key]: value });
+    });
 }
 function chooseFile(then) {
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.remove(); if (f) run(null, () => then(f)); } });
@@ -131,15 +148,15 @@ function editImage(which) {
   const key = which === 'salon' ? 'logo' : 'marque';
   const err = h('p', { class: 'erreur', role: 'alert' });
   // La place des réglages sur le serveur est limitée : les deux images restent petites.
-  const upload = () => chooseFile(async (f) => saveSettings({ [key]: await squareLogo(f, which === 'salon' ? 55000 : 30000) }));
-  openDialog(which === 'salon' ? 'Image du salon général' : 'Image à côté du titre',
-    h('button', { type: 'button', class: 'bouton importer', onclick: upload }, 'Importer une image'),
+  const upload = () => chooseFile(async (f) => saveSettings({ [key]: await squareLogo(f, which === 'salon' ? 55000 : 30000), ...(which === 'salon' ? { medaillon: 'image' } : {}) }));
+  openDialog(which === 'salon' ? 'Image au milieu du salon' : 'Image à côté du titre',
+    h('button', { type: 'button', class: 'bouton importer', onclick: upload }, ico('plus'), 'Importer une image'),
     which === 'salon' && h('p', { class: 'doux petit' }, 'Ou choisissez un symbole :'),
-    which === 'salon' && h('div', { class: 'options symboles' }, SYMBOLES.map((s) => h('button', { type: 'button', class: 'option', onclick: (e) => run(e.currentTarget, () => saveSettings({ symbole: s, logo: null }), err) }, s))),
+    which === 'salon' && h('div', { class: 'options symboles' }, SYMBOLES.map((s) => h('button', { type: 'button', class: 'option', onclick: (e) => run(e.currentTarget, () => saveSettings({ symbole: s, medaillon: 'symbole' }), err) }, s))),
     err,
     h('div', { class: 'fin' },
-      which === 'marque' && h('button', { type: 'button', class: 'lien', onclick: (e) => run(e.currentTarget, () => saveSettings({ marque: null }), err) }, 'Remettre le cocon'),
-      h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+      h('button', { type: 'button', class: 'lien', onclick: (e) => run(e.currentTarget, () => saveSettings(which === 'salon' ? { medaillon: 'cocon' } : { marque: null }), err) }, 'Remettre le cocon'),
+      fermer()));
 }
 
 /* ---------- Photos et fiches ---------- */
@@ -156,25 +173,25 @@ function editPhoto(id) {
     const picture = await shrink(f);
     const err = h('p', { class: 'erreur', role: 'alert' });
     openDialog(`Nouvelle photo de ${fullName(p)}`, h('div', { class: 'rang centre' }, avatar({ ...p, avatar: picture }, 'grand')), err,
-      h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Annuler'),
+      h('div', { class: 'fin' }, fermer('Annuler'),
         h('button', { type: 'button', class: 'bouton changer-photo', onclick: (e) => run(e.currentTarget, () => saveProfile(id, { avatar: picture }), err) }, 'Changer la photo')));
   });
 }
 function editFiche(id) {
   const p = person(id);
   if (!p) return;
-  const input = (label, name, value, props = {}) => field(label, { name, value: value || '', ...props });
+  const input = (label, name, value, icone, props = {}) => field(label, { name, value: value || '', ...props }, null, icone);
   editDialog(`Fiche de ${fullName(p)}`, [
-    h('div', { class: 'deux' }, input('Prénom et nom', 'full_name', p.full_name, { maxLength: 80 }), input('Pseudo', 'pseudo', p.pseudo, { required: true, maxLength: 24 })),
-    h('div', { class: 'deux' }, input('Ville', 'city', p.city, { maxLength: 80 }), input('Code postal', 'postcode', p.postcode, { maxLength: 10 })),
-    h('div', { class: 'deux' }, input('Téléphone', 'phone', p.phone, { maxLength: 40, type: 'tel' }), input('E-mail', 'contact_email', p.contact_email, { maxLength: 120, type: 'email' })),
-    h('div', { class: 'deux' }, input('Date de naissance', 'birthday', p.birthday, { type: 'date' })),
+    h('div', { class: 'deux' }, input('Prénom et nom', 'full_name', p.full_name, 'personne', { maxLength: 80 }), input('Pseudo', 'pseudo', p.pseudo, 'arobase', { required: true, maxLength: 24 })),
+    h('div', { class: 'deux' }, input('Ville', 'city', p.city, 'pin', { maxLength: 80 }), input('Code postal', 'postcode', p.postcode, 'poste', { maxLength: 10 })),
+    h('div', { class: 'deux' }, input('Téléphone', 'phone', p.phone, 'telephone', { maxLength: 40, type: 'tel' }), input('E-mail', 'contact_email', p.contact_email, 'mail', { maxLength: 120, type: 'email' })),
+    h('div', { class: 'deux' }, input('Date de naissance', 'birthday', p.birthday, 'gateau', { type: 'date' })),
     h('p', { class: 'doux petit' }, 'La photo se change avec le crayon posé sur la photo.'),
   ], async (form) => {
     const changes = Object.fromEntries(new FormData(form));
     if ([...changes.pseudo.trim()].length < 2) throw problem('Le pseudo doit faire au moins 2 caractères.');
     await saveProfile(id, changes);
-  }, p.avatar && h('button', { type: 'button', class: 'lien danger', onclick: (e) => run(e.currentTarget, () => saveProfile(id, { avatar: null })) }, 'Retirer la photo'));
+  }, p.avatar && h('button', { type: 'button', class: 'lien danger', onclick: (e) => run(e.currentTarget, () => saveProfile(id, { avatar: null })) }, ico('corbeille'), 'Retirer la photo'));
 }
 
 /* ---------- Messages et sondages ---------- */
@@ -182,8 +199,8 @@ function editMessage(id) {
   const box = S.msgs.get(S.current), m = box?.list.find((x) => x.id === id);
   if (!m) return;
   const other = !m.robot && m.author_id !== S.me;
-  editDialog('Modifier ce message', [field('Message', { name: 'texte', rows: 4, maxLength: 3900, required: true, value: sansMention(m.body) },
-    other ? `La mention « modifié par l'administrateur » s'affichera sous le message.` : null)],
+  editDialog('Modifier ce message', [champSmileys(field('Message', { name: 'texte', rows: 4, maxLength: 3900, required: true, value: sansMention(m.body) },
+    other ? `La mention « modifié par l'administrateur » s'affichera sous le message.` : null))],
   async (form) => {
     await rpc('admin_edit_message', { mid: id, new_body: form.elements.texte.value.trim() });
     const row = await ask(db.from('messages').select(COLONNES).eq('id', id).single());
@@ -199,7 +216,7 @@ function editSondage(id) {
   const choices = h('div', { class: 'choix-saisie' });
   const add = (value) => choices.append(field(`Choix ${choices.children.length + 1}`, { name: 'option', maxLength: 80, value: value || '' }));
   p.options.forEach(add);
-  editDialog('Modifier le sondage', [field('Question', { name: 'question', maxLength: 200, value: p.question }), choices,
+  editDialog('Modifier le sondage', [champSmileys(field('Question', { name: 'question', maxLength: 200, value: p.question })), choices,
     h('div', {}, h('button', { type: 'button', class: 'lien', onclick: () => { if (choices.children.length < 12) add(); } }, 'Ajouter un choix'))],
   async (form) => {
     const question = form.elements.question.value.trim();
@@ -237,14 +254,14 @@ function botsPage() {
       h('p', { class: 'bot-dit' }, b.message),
       b.profile_reminder && h('p', { class: 'doux petit' }, 'L’après-midi, il rappelle aussi de compléter son profil.')),
     h('div', { class: 'rang' },
-      h('button', { type: 'button', class: 'bouton second modifier-bot', onclick: () => botDialog(b) }, 'Modifier'),
+      h('button', { type: 'button', class: 'bouton second modifier-bot', onclick: () => botDialog(b) }, ico('crayon'), 'Modifier'),
       h('button', { type: 'button', class: 'lien', onclick: (e) => run(e.currentTarget, async () => { await rpc('admin_save_bot', { bot: { ...b, active: !b.active } }); await reload(); }, err) }, b.active ? 'Mettre en pause' : 'Réactiver'),
       h('button', { type: 'button', class: 'lien danger', onclick: () => confirmDialog(`Supprimer « ${b.name} » ?`, 'Il ne parlera plus. Ses anciens messages restent dans le salon.', 'Supprimer', async () => { await rpc('admin_delete_bot', { bot_id: b.id }); closeDialog(); await reload(); }) }, 'Supprimer')));
   run(null, reload, err);
   return h('div', { class: 'contenu' },
     h('section', { class: 'bloc' },
       h('p', {}, 'Un bot écrit tout seul dans le salon général : à des heures choisies, ou quand un sondage est lancé. Il parle même quand votre ordinateur est éteint.'),
-      h('div', {}, h('button', { type: 'button', class: 'bouton nouveau-bot', onclick: () => botDialog() }, 'Nouveau bot')),
+      h('div', {}, h('button', { type: 'button', class: 'bouton nouveau-bot', onclick: () => botDialog() }, ico('plus'), 'Nouveau bot')),
       err, list));
 }
 
@@ -262,7 +279,7 @@ function botDialog(b) {
   editDialog(b ? 'Modifier le bot' : 'Nouveau bot', [
     field('Nom du bot', { name: 'nom', required: true, maxLength: 24, value: b?.name || '', placeholder: 'Anniversaires' }),
     h('div', {}, h('h3', {}, 'Son image'), h('div', { class: 'options tetes' }, TETES.map((s) => radio('tete', s, s === (b?.emoji || ''), teteBot(s))))),
-    field('Ce qu’il écrit', { name: 'dit', rows: 3, required: true, maxLength: 500, value: b?.message || '' }, 'Pour un sondage, la question est ajoutée à la suite.'),
+    champSmileys(field('Ce qu’il écrit', { name: 'dit', rows: 3, required: true, maxLength: 500, value: b?.message || '' }, 'Pour un sondage, la question est ajoutée à la suite.')),
     h('div', {}, h('h3', {}, 'Quand parle-t-il ?'), when),
     hours,
   ], async (form) => {

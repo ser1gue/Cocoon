@@ -1,8 +1,8 @@
 {
   "name": "logiciel-familial",
-  "productName": "Cocon",
-  "version": "1.9.0",
-  "description": "Cocon, le logiciel de la famille",
+  "productName": "Cocoon",
+  "version": "2.0.0",
+  "description": "Cocoon, le logiciel de la famille",
   "author": "Famille",
   "private": true,
   "main": "src/main.js",
@@ -10,10 +10,18 @@
     "start": "electron .",
     "vendor": "node build/vendor.js",
     "win": "npm run vendor && electron-builder --win nsis --x64 --publish never",
-    "mac": "npm run vendor && electron-builder --mac dir --x64 --arm64 --publish never"
+    "mac": "npm run vendor && electron-builder --mac dir --x64 --arm64 --publish never",
+    "publier": "npm run vendor && electron-builder --win nsis --x64 --publish always"
   },
   "build": {
-    "publish": [],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "ser1gue",
+        "repo": "Cocoon",
+        "releaseType": "release"
+      }
+    ],
     "appId": "famille.logiciel.familial",
     "files": [
       "src/**/*",
@@ -35,7 +43,7 @@
       "installerLanguages": [
         "fr_FR"
       ],
-      "artifactName": "Cocon-Windows.exe"
+      "artifactName": "Cocoon-Windows.exe"
     },
     "mac": {
       "target": "dir",
@@ -50,9 +58,14 @@
   "devDependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
     "@supabase/supabase-js": "^2.121.0",
+    "country-flag-emoji-polyfill": "^0.1.10",
     "deno": "^2.9.9",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "playwright-core": "^1.66.1"
+    "playwright-core": "^1.66.1",
+    "unicode-emoji-json": "^0.9.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

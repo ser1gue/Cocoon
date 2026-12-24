@@ -31,34 +31,54 @@ async function rpc(name: string, args: unknown) {
 }
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-async function register(b: Record<string, unknown>) {
-  const email = text(b.email).trim().toLowerCase();
-  const password = text(b.password);
-  const pseudo = text(b.pseudo).trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refus("Cette adresse e-mail n'est pas valide.");
-  if (password.length < 8 || password.length > 72) throw new Refus("Le mot de passe doit faire au moins 8 caractères.");
-  if ([...pseudo].length < 2 || [...pseudo].length > 24) throw new Refus("Le pseudo doit faire entre 2 et 24 caractères.");
+// Un numéro réduit à ses chiffres (même règle que dans le logiciel).
+function numero(v: string) {
+  if (!/^[\d\s.()+-]+$/.test(v)) return "";
+  let n = v.replace(/[^\d+]/g, "");
+  if (n.startsWith("+")) n = n.slice(1);
+  else if (n.startsWith("00")) n = n.slice(2);
+  else if (/^0\d{9}$/.test(n)) n = `33${n.slice(1)}`;
+  n = n.replace(/^330(?=\d{9}$)/, "33");
+  return /^\d{8,15}$/.test(n) ? n : "";
+}
+async function requireCode(code: unknown) {
+  const check = await rpc("srv_check_code", { code: text(code) });
+  if (check === "busy") throw new Refus("Trop d'essais avec un mauvais code. Réessayez dans 15 minutes.");
+  if (check !== "ok") throw new Refus("Ce code familial n'est pas le bon.");
+}
 
-  const fullName = text(b.full_name).trim().slice(0, 80);
+// Inscription avec une adresse e-mail ou un numéro de téléphone (aucun SMS n'est envoyé).
+async function register(b: Record<string, unknown>) {
+  const given = text(b.email).trim().toLowerCase();
+  const password = text(b.password);
   const phone = text(b.phone).trim();
+  const fullName = text(b.full_name).trim().slice(0, 80);
+  // Les versions d'avant la 2.0 envoient un pseudo ; ensuite il est fabriqué à partir du prénom.
+  const pseudo = text(b.pseudo).trim();
   const city = text(b.city).trim();
   const postcode = text(b.postcode).trim();
-  // Les versions d'avant la 1.8 n'envoient pas de téléphone : le message leur dit quoi faire.
-  if (phone.replace(/\D/g, "").length < 6 || phone.length > 40) {
-    throw new Refus("Un numéro de téléphone est obligatoire. Si aucune case ne le demande, installez la dernière version de Cocon.");
+  if (given && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given) || given.endsWith(".invalid") || given.length > 120)) {
+    throw new Refus("Cette adresse e-mail n'est pas valide.");
   }
+  const digits = numero(phone);
+  if (phone.length > 40 || (!given && phone && !digits)) throw new Refus("Ce numéro de téléphone n'est pas valide.");
+  if (!given && !digits) throw new Refus("Écrivez une adresse e-mail ou un numéro de téléphone.");
+  // Sans e-mail, le compte reçoit une adresse interne tirée du numéro, à laquelle rien n'est jamais envoyé.
+  const email = given || `tel-${digits}@cocoon.invalid`;
+  if (password.length < 8 || password.length > 72) throw new Refus("Le mot de passe doit faire au moins 8 caractères.");
+  if (pseudo) {
+    if ([...pseudo].length < 2 || [...pseudo].length > 24) throw new Refus("Le pseudo doit faire entre 2 et 24 caractères.");
+  } else if ([...fullName].length < 2) throw new Refus("Écrivez votre prénom et votre nom.");
   if (city.length > 80) throw new Refus("Le nom de la ville est trop long.");
   if (postcode.length > 10) throw new Refus("Le code postal est trop long.");
 
-  const check = await rpc("srv_check_code", { code: text(b.code) });
-  if (check === "busy") throw new Refus("Trop d'essais avec un mauvais code. Réessayez dans 15 minutes.");
-  if (check !== "ok") throw new Refus("Ce code familial n'est pas le bon.");
+  await requireCode(b.code);
 
   const r = await call("/auth/v1/admin/users", "POST", { email, password, email_confirm: true });
   const user = await r.json();
   if (!r.ok) {
     if (r.status === 422 && /exist|registered/i.test(JSON.stringify(user))) {
-      throw new Refus("Un compte existe déjà avec cette adresse e-mail.");
+      throw new Refus(given ? "Un compte existe déjà avec cette adresse e-mail." : "Un compte existe déjà avec ce numéro.");
     }
     if (/weak|password/i.test(JSON.stringify(user))) throw new Refus("Ce mot de passe est trop simple.");
     throw new Error(JSON.stringify(user));
@@ -66,7 +86,7 @@ async function register(b: Record<string, unknown>) {
   try {
     await rpc("srv_enroll", {
       uid: user.id, new_pseudo: pseudo, new_full_name: fullName, new_phone: phone,
-      new_email: email.slice(0, 120), new_city: city, new_postcode: postcode,
+      new_email: given, new_city: city, new_postcode: postcode,
     });
   } catch (e) {
     await call(`/auth/v1/admin/users/${user.id}`, "DELETE");
@@ -129,6 +149,10 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json();
     if (b.action === "register") return reply(await register(b));
+    if (b.action === "check_code") {
+      await requireCode(b.code);
+      return reply({ ok: true });
+    }
     if (b.action === "reset_password") return reply(await resetPassword(req, b));
     if (b.action === "remove_member") return reply(await removeMember(req, b));
     if (b.action === "delete_me") return reply(await deleteMe(req));

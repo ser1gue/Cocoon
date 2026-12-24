@@ -35,10 +35,24 @@ function setStartup(wanted) {
   fs.writeFileSync(file, mark);
 }
 
+// Les nouvelles versions arrivent toutes seules, depuis les versions publiées sur GitHub (adresse écrite
+// dans package.json). Windows seulement : sur Mac il faudrait une signature payante.
+let ready = null; // version téléchargée, prête à être installée
+let updater = null;
+function watchUpdates() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  updater = require('electron-updater').autoUpdater;
+  updater.on('update-downloaded', (info) => { ready = String(info.version); win?.webContents.send('maj', ready); });
+  updater.on('error', () => {}); // pas d'Internet, GitHub injoignable : on réessaiera
+  const check = () => updater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 3 * 3600000);
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 760, minWidth: 860, minHeight: 560,
-    title: 'Cocon', backgroundColor: '#232427', show: false,
+    title: 'Cocoon', backgroundColor: '#161d2b', show: false,
     webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
@@ -93,11 +107,15 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
       if (!win.isFocused()) win.flashFrame(n > 0 && !quiet);
     });
     ipcMain.on('startup', (_e, wanted) => setStartup(Boolean(wanted)));
+    // La page demande si une version attend (elle a pu s'ouvrir après le téléchargement).
+    ipcMain.on('maj?', (e) => { if (ready) e.sender.send('maj', ready); });
+    ipcMain.on('installer', () => { if (ready) updater.quitAndInstall(true, true); });
     ipcMain.on('focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
     nativeTheme.themeSource = 'dark';
     buildMenu();
     createWindow();
+    watchUpdates();
     app.on('activate', () => { if (!win) createWindow(); });
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

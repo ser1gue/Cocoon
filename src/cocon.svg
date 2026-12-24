@@ -1,11 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="240 66 540 712" width="540" height="712">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="190 70 660 890" width="660" height="890">
+  <defs><linearGradient id="or" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ffdd8a"/><stop offset="1" stop-color="#f3a51f"/></linearGradient></defs>
   <mask id="fils" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
     <rect width="1024" height="1024" fill="#fff"/>
-    <path d="M290 424 Q512 552 734 424" fill="none" stroke="#000" stroke-width="36" stroke-linecap="round"/>
-    <path d="M290 580 Q512 708 734 580" fill="none" stroke="#000" stroke-width="36" stroke-linecap="round"/>
+    <g fill="none" stroke="#000" stroke-width="36" stroke-linecap="round"><path d="M290 372 Q512 500 734 372"/><path d="M290 498 Q512 626 734 498"/><path d="M290 624 Q512 752 734 624"/></g>
   </mask>
-  <g transform="translate(-14 -112)">
-    <g transform="rotate(36 512 512)"><ellipse cx="512" cy="512" rx="200" ry="316" fill="#ffc24b" mask="url(#fils)"/></g>
-    <path d="M338 762 C262 842 318 900 414 866 S556 842 620 886" fill="none" stroke="#ffc24b" stroke-width="34" stroke-linecap="round"/>
+  <g transform="translate(512 512) scale(1.24) translate(-508 -566)">
+    <g transform="rotate(36 512 512)">
+      <ellipse cx="512" cy="512" rx="196" ry="318" fill="url(#or)" mask="url(#fils)"/>
+      <ellipse cx="438" cy="330" rx="34" ry="76" transform="rotate(30 438 330)" fill="#fff" opacity=".35"/>
+    </g>
+    <path d="M340 764 C268 840 322 892 410 866 C500 838 540 838 628 884" fill="none" stroke="url(#or)" stroke-width="42" stroke-linecap="round"/>
   </g>
 </svg>

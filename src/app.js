@@ -14,7 +14,7 @@ const RESEAUX = [
 const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🎉'];
 
 /* ---------- Réglages de l'administrateur ---------- */
-const DEFAUTS = { title: 'La famille', salon: 'Le salon de la famille', soustitre: 'Tchat familial', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
+const DEFAUTS = { title: 'Cocoon', salon: 'Le salon de la famille', soustitre: 'Tchat familial', annonce: '', accent: 'ambre', fond: 'nuit', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
 const ACCENTS = { ambre: ['Ambre', '#ffc24b', '#2a1c00'], bleu: ['Bleu', '#7cc4ff', '#06213a'], vert: ['Vert', '#86e3a0', '#08260f'], rose: ['Rose', '#ff9ec4', '#3a0a20'], violet: ['Violet', '#c3a6ff', '#1e0e3f'], corail: ['Corail', '#ff9a7a', '#3a1206'] };
 // fond, cartes, survol, traits
 const FONDS = { gris: ['Gris', '#232427', '#303238', '#3b3e46', '#4a4d56'], nuit: ['Bleu nuit', '#161d2b', '#222c40', '#2e3a53', '#3f4d6b'], noir: ['Noir', '#0f0f10', '#1d1e20', '#2a2b2f', '#3b3d42'], foret: ['Vert forêt', '#17221c', '#223229', '#2e4237', '#40594b'], prune: ['Prune', '#241a26', '#342637', '#443249', '#5b4561'] };
@@ -29,13 +29,15 @@ const setting = (key) => {
   if (key === 'logo' || key === 'marque') return isPicture(v) ? v : null;
   if (key === 'demarrage') return v !== false;
   if (key === 'annonce') return typeof v === 'string' ? v.trim() : '';
+  // Le médaillon du salon : le cocon, sauf si l'administrateur a choisi un symbole ou une image.
+  if (key === 'medaillon') return v === 'symbole' || v === 'image' ? v : 'cocon';
   return typeof v === 'string' && v.trim() ? v.trim() : DEFAUTS[key];
 };
 const networks = () => RESEAUX.filter(([k]) => setting('reseaux').includes(k));
 function applySettings() {
   const root = document.documentElement.style;
   const [, accent, onAccent] = pick(ACCENTS, setting('accent'), 'ambre');
-  const [, fond, carte, survol, trait] = pick(FONDS, setting('fond'), 'gris');
+  const [, fond, carte, survol, trait] = pick(FONDS, setting('fond'), DEFAUTS.fond);
   for (const [k, v] of Object.entries({ '--accent': accent, '--sur-accent': onAccent, '--fond': fond, '--carte': carte, '--barre': carte, '--survol': survol, '--trait': trait, '--police': pick(POLICES, setting('police'), 'moderne')[1] })) root.setProperty(k, v);
   zoom(pick(TAILLES, setting('taille'), 'normale')[1]);
   if (S?.settingsStamp) startup(setting('demarrage'));
@@ -47,7 +49,7 @@ const freshState = (me) => ({
   msgs: new Map(), drafts: new Map(), replies: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
   mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
-  cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(),
+  cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(), newNotice: false,
   recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
 });
 
@@ -76,7 +78,34 @@ function glyph(name) {
     lecture: 'M8 5l11 7-11 7Z',
     pause: 'M8 5v14M16 5v14',
     maison: 'M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6',
-    groupe: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c.4-4 3-6 6.500-6s6.100 2 6.500 6M16 4.500a3.200 3.200 0 0 1 0 6M18 14.500c2 .8 3.200 2.700 3.500 5.500',
+    groupe: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c.4-4 3-6 6.5-6s6.1 2 6.5 6M16 4.5a3.2 3.2 0 0 1 0 6M18 14.5c2 .8 3.2 2.7 3.5 5.5',
+    bulle: 'M21 12a8 8 0 0 1-8 8H5l-2 1.5V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z',
+    bulles: 'M14 9a5 5 0 0 1-5 5H6l-3 2.5V9a5 5 0 0 1 5-5h1a5 5 0 0 1 5 5ZM17 9.5a5 5 0 0 1 4 5V20l-3-2h-3a5 5 0 0 1-4-2',
+    personne: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5',
+    plus: 'M12 5v14M5 12h14', coche: 'M4 12.5l5 5L20 6.5', croix: 'M6 6l12 12M18 6 6 18',
+    cadenas: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2',
+    mail: 'M3 6h18v12H3zM3 7l9 7 9-7',
+    pin: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+    poste: 'M4 7h16v12H4zM8 11h5M8 15h3M15 10h2v3h-2z',
+    gateau: 'M4 20h16M5 20v-7h14v7M5 16c2 1.5 3.5 1.5 5 0s2.5-1.5 4 0 3.5 1.5 5 0M12 13V9M12 6.5v.01',
+    horloge: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
+    calendrier: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+    partage: 'M7 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM23 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM23 19a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM6.8 10.7l10.5-4.5M6.8 13.3l10.5 4.5',
+    lien: 'M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5',
+    alerte: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16v.01',
+    barres: 'M5 20V11M12 20V4M19 20v-6',
+    corbeille: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
+    sortie: 'M10 4H5v16h5M15 8l4 4-4 4M9 12h10',
+    arobase: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM16 8v5.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-4 7.5',
+    repondre: 'M9 7l-5 5 5 5M4 12h9a7 7 0 0 1 7 7',
+    envoyer: 'M4 12l17-8-6 17-3-7zM12 14l9-10',
+    smiley: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8 14c1 1.6 2.4 2.4 4 2.4s3-.8 4-2.4M9 9.5v.3M15 9.5v.3',
+    oeil: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+    aide: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01',
+    cible: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z',
+    robot: 'M7 9h10a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3ZM12 9V5M12 5a1 1 0 1 0 0-2 1 1 0 0 0 0 2ZM9 14h.01M15 14h.01',
+    reglages: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1',
+    annonce: 'M3 10v4h4l8 5V5L7 10zM18 9a4 4 0 0 1 0 6',
   };
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -89,6 +118,13 @@ function glyph(name) {
   return svg;
 }
 const icon = (name) => h('span', { class: 'embleme', 'aria-hidden': 'true' }, glyph(name));
+// Petite icône au trait posée devant un texte.
+function ico(name) {
+  const svg = glyph(name);
+  svg.classList.add('ico');
+  return svg;
+}
+function avecIco(el, name) { el.prepend(ico(name)); return el; }
 let toastTimer;
 function toast(text) {
   $toast.textContent = text; $toast.hidden = false;
@@ -97,7 +133,7 @@ function toast(text) {
 function explain(error) {
   const m = String(error?.message || error || '');
   if (/fetch|network|load failed/i.test(m)) return 'Impossible de joindre le serveur. Vérifiez votre connexion Internet.';
-  if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
+  if (/invalid login/i.test(m)) return 'Identifiant ou mot de passe incorrect.';
   if (/profiles_pseudo_key/.test(m)) return 'Ce pseudo est déjà pris.';
   if (/different from the old/i.test(m)) return "Le nouveau mot de passe doit être différent de l'ancien.";
   if (/rate limit/i.test(m)) return "Trop d'essais. Patientez quelques minutes.";
@@ -149,7 +185,13 @@ function dayLabel(d) {
   return day.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 const convName = (c) => (c.kind === 'direct' ? nameOf(c.member_ids.find((id) => id !== S.me)) : c.name);
-const convIcon = (c) => (c.kind === 'direct' ? avatar(person(c.member_ids.find((id) => id !== S.me))) : icon(c.kind === 'general' ? 'maison' : 'groupe'));
+// Le salon général porte le même signe que le médaillon de l'accueil.
+function signeSalon() {
+  const kind = setting('medaillon'), image = setting('logo');
+  return kind === 'image' && image ? h('img', { src: image, alt: '' }) : kind === 'symbole' ? setting('symbole') : h('span', { class: 'tete-robot' });
+}
+const convIcon = (c) => (c.kind === 'direct' ? avatar(person(c.member_ids.find((id) => id !== S.me)))
+  : c.kind === 'general' ? h('span', { class: 'embleme salon-signe', 'aria-hidden': 'true' }, signeSalon()) : icon('groupe'));
 
 function openDialog(title, ...content) {
   $dialog.replaceChildren(h('div', { class: 'bloc' }, h('h2', {}, title), ...content));
@@ -157,11 +199,12 @@ function openDialog(title, ...content) {
   if (!$dialog.open) $dialog.showModal();
 }
 const closeDialog = () => $dialog.close();
+const fermer = (label = 'Fermer', onclick = closeDialog) => h('button', { type: 'button', class: 'bouton second', onclick }, ico('croix'), label);
 $dialog.addEventListener('click', (e) => { if (e.target === $dialog) closeDialog(); });
 function confirmDialog(title, text, label, action, cancel = closeDialog) {
   const err = h('p', { class: 'erreur', role: 'alert' });
   openDialog(title, h('p', {}, text), err, h('div', { class: 'fin' },
-    h('button', { class: 'bouton second', onclick: () => cancel() }, 'Annuler'),
+    fermer('Annuler', () => cancel()),
     h('button', { class: 'bouton', onclick: (e) => run(e.target, async () => { await action(); }, err) }, label)));
 }
 
@@ -278,6 +321,7 @@ function setMood(mood) {
   closeDialog(); refreshStatuses(); announce();
   S.beat = 0; syncSeen().catch(() => {});
   paintBadge();
+  alertNotice();
 }
 function moodDialog() {
   const choice = (mood, text) => h('button', { class: `choix-statut ${S.mood === mood ? 'actif' : ''}`, 'aria-pressed': String(S.mood === mood), onclick: () => setMood(mood) },
@@ -286,50 +330,110 @@ function moodDialog() {
     choice('online', 'La famille voit que vous êtes là, même logiciel réduit.'),
     choice('dnd', 'La famille voit que vous êtes occupé. Aucune notification.'),
     h('p', { class: 'doux petit' }, '« Hors ligne » s’affiche tout seul quand le logiciel est fermé.'),
-    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+    h('div', { class: 'fin' }, fermer()));
 }
 
-/* ---------- Connexion et inscription ---------- */
-function field(label, props, hint) {
+/* ---------- Première connexion (code familial, puis inscription), connexion, attente ---------- */
+function field(label, props, hint, icone) {
   const input = h(props.rows ? 'textarea' : 'input', props);
-  return h('label', { class: props.large ? 'large' : '' }, label, input, hint && h('span', { class: 'doux petit' }, hint));
+  return h('label', { class: props.large ? 'large' : '' }, icone && ico(icone), label, input, hint && h('span', { class: 'doux petit' }, hint));
 }
+// Mot de passe, avec l'œil pour relire ce qu'on tape.
+function secretField(label, props, hint) {
+  const input = h('input', { type: 'password', ...props });
+  const eye = h('button', { type: 'button', class: 'oeil', 'aria-label': 'Afficher le mot de passe', 'aria-pressed': 'false', onclick: () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', String(show));
+    eye.setAttribute('aria-label', show ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
+  } }, ico('oeil'));
+  return h('label', {}, ico('cadenas'), label, h('span', { class: 'secret' }, input, eye), hint && h('span', { class: 'aide-champ' }, hint));
+}
+// Un numéro réduit à ses chiffres : « 06 12 34 56 78 » et « +33 6 12 34 56 78 » se valent. (Même règle sur le serveur.)
+function numero(text) {
+  let n = text.replace(/[^\d+]/g, '');
+  if (n.startsWith('+')) n = n.slice(1);
+  else if (n.startsWith('00')) n = n.slice(2);
+  else if (/^0\d{9}$/.test(n)) n = `33${n.slice(1)}`;
+  n = n.replace(/^330(?=\d{9}$)/, '33');
+  return /^\d{8,15}$/.test(n) ? n : '';
+}
+// Ce que la personne tape : une adresse e-mail, ou un numéro. Un numéro devient une adresse interne, à laquelle rien n'est jamais envoyé.
+function identifiant(text) {
+  const t = text.trim();
+  if (t.includes('@')) return { email: t.toLowerCase(), phone: '' };
+  const n = /^[\d\s.()+-]+$/.test(t) ? numero(t) : '';
+  return n ? { email: `tel-${n}@cocoon.invalid`, phone: t } : null;
+}
+const IDENTIFIANT = 'Écrivez une adresse e-mail ou un numéro de téléphone.';
+const contactField = (hint) => field('E-mail ou numéro de téléphone', { name: 'contact', required: true, maxLength: 120, autocomplete: 'username' }, null, 'mail');
+
+// Ce que ce PC sait : quelqu'un s'y est-il déjà connecté ?
+const DEJA = 'cocoon:deja-connecte';
 let pendingTimer = null;
-function showWelcome(mode = 'login') {
+const ecusson = () => h('div', { class: 'marque' }, h('span', { class: 'cocon', 'aria-hidden': 'true' }),
+  h('div', {}, h('h1', {}, 'Cocoon'), h('p', { class: 'soustitre' }, 'Tchat familial')));
+const ecranAccueil = (classe, content) => $app.replaceChildren(h('main', { class: `connexion ${classe}` }, h('div', {}, ecusson(), content)));
+function showWelcome() {
   clearInterval(pendingTimer);
+  if (localStorage.getItem(DEJA)) showLogin(); else showCode();
+}
+function showCode() {
   const err = h('p', { class: 'erreur', role: 'alert' });
-  const signup = mode === 'signup';
-  const submit = h('button', { class: 'bouton', type: 'submit' }, signup ? 'Créer mon compte' : 'Me connecter');
-  const form = h('form', {
-    onsubmit: (e) => {
-      e.preventDefault();
-      const f = Object.fromEntries(new FormData(form));
-      run(submit, async () => {
-        if (signup) {
-          if (f.password !== f.again) throw problem('Les deux mots de passe ne sont pas identiques.');
-          try { await server({ action: 'register', code: f.code, pseudo: f.pseudo, email: f.email, password: f.password, full_name: f.full_name, phone: f.phone, city: f.city, postcode: f.postcode }); }
-          catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
-        }
-        const { data, error } = await db.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
-        if (error) throw error;
-        await enter(data.session, signup);
-      }, err);
-    },
-  },
-  h('h2', {}, signup ? 'Créer mon compte' : 'Connexion'),
-  signup && field('Code familial', { name: 'code', required: true, autocomplete: 'off' }, "La personne qui vous a envoyé le logiciel vous l'a donné."),
-  signup && field('Prénom et nom', { name: 'full_name', required: true, maxLength: 80, autocomplete: 'name' }, "Affichés sur l'accueil, sous votre photo."),
-  signup && field('Pseudo', { name: 'pseudo', required: true, minLength: 2, maxLength: 24 }, 'Vous pourrez le changer plus tard.'),
-  field('E-mail', { name: 'email', type: 'email', required: true, autocomplete: 'email' }, signup && 'Pour vous connecter. La famille le voit dans « Urgence ».'),
-  signup && field('Téléphone', { name: 'phone', type: 'tel', required: true, maxLength: 40, autocomplete: 'tel' }, 'La famille le voit dans « Urgence ».'),
-  signup && h('div', { class: 'deux' }, field('Ville (facultatif)', { name: 'city', maxLength: 80, autocomplete: 'address-level2' }), field('Code postal (facultatif)', { name: 'postcode', maxLength: 10, autocomplete: 'postal-code' })),
-  signup && h('p', { class: 'doux petit' }, 'La ville sert à la météo de chez vous et s’affiche sur votre fiche.'),
-  field('Mot de passe', { name: 'password', type: 'password', required: true, minLength: signup ? 8 : 1, maxLength: 72 }, signup && '8 caractères minimum.'),
-  signup && field('Mot de passe, une deuxième fois', { name: 'again', type: 'password', required: true }),
-  err, submit,
-  h('button', { type: 'button', class: 'lien', onclick: () => showWelcome(signup ? 'login' : 'signup') }, signup ? "J'ai déjà un compte" : 'Première fois ici ? Créer mon compte'),
-  !signup && h('p', { class: 'doux petit' }, "Mot de passe oublié ? Demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel."));
-  $app.replaceChildren(h('main', { class: 'connexion' }, h('div', {}, h('h1', {}, 'Cocon'), form)));
+  const input = h('input', { name: 'code', class: 'code', required: true, maxLength: 60, autocomplete: 'off', spellcheck: false, placeholder: 'Code familial', 'aria-label': 'Code familial' });
+  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Continuer');
+  const form = h('form', { class: 'carte centre', onsubmit: (e) => { e.preventDefault(); run(ok, async () => {
+    const code = input.value.trim();
+    try { await server({ action: 'check_code', code }); }
+    catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
+    showRegister(code);
+  }, err); } },
+  h('span', { class: 'rond' }, ico('cadenas')), h('h2', {}, 'Bienvenue'), h('p', { class: 'doux petit' }, 'Entrez le code que la famille vous a envoyé.'), input, err, ok);
+  ecranAccueil('premiere', form);
+  input.focus();
+}
+function showRegister(code) {
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Créer mon compte');
+  const contact = contactField();
+  contact.append(h('span', { class: 'aide-champ' }, 'Un des deux suffit.'));
+  const form = h('form', { class: 'carte', onsubmit: (e) => { e.preventDefault(); run(ok, async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const id = identifiant(f.contact);
+    if (!id) throw problem(IDENTIFIANT);
+    try { await server({ action: 'register', code, full_name: f.full_name, email: id.phone ? '' : id.email, phone: id.phone, password: f.password }); }
+    catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
+    const { data, error } = await db.auth.signInWithPassword({ email: id.email, password: f.password });
+    if (error) throw error;
+    await enter(data.session, true);
+  }, err); } },
+  h('h2', {}, 'Créer mon compte'), h('p', { class: 'ok' }, ico('coche'), 'Code accepté'),
+  field('Prénom et nom', { name: 'full_name', required: true, minLength: 2, maxLength: 80, autocomplete: 'name' }, null, 'personne'),
+  contact,
+  secretField('Mot de passe', { name: 'password', required: true, minLength: 8, maxLength: 72, autocomplete: 'new-password' }, '8 caractères minimum.'),
+  err, ok,
+  h('button', { type: 'button', class: 'lien deja', onclick: showLogin }, "J'ai déjà un compte"));
+  ecranAccueil('inscription', form);
+  form.querySelector('input').focus();
+}
+function showLogin() {
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Me connecter');
+  const form = h('form', { class: 'carte', onsubmit: (e) => { e.preventDefault(); run(ok, async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const id = identifiant(f.contact);
+    if (!id) throw problem(IDENTIFIANT);
+    const { data, error } = await db.auth.signInWithPassword({ email: id.email, password: f.password });
+    if (error && id.phone && /invalid login/i.test(error.message)) throw problem('Numéro ou mot de passe incorrect. Si vous vous êtes inscrit avec un e-mail, écrivez l’e-mail.');
+    if (error) throw error;
+    await enter(data.session, false);
+  }, err); } },
+  h('h2', {}, 'Connexion'), contactField(),
+  secretField('Mot de passe', { name: 'password', required: true, maxLength: 72, autocomplete: 'current-password' }),
+  err, ok,
+  h('button', { type: 'button', class: 'lien premiere-fois', onclick: showCode }, 'Première fois ici ? Créer mon compte'),
+  h('p', { class: 'doux petit' }, 'Mot de passe oublié ? Demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel.'));
+  ecranAccueil('retour-chez-soi', form);
   form.querySelector('input').focus();
 }
 
@@ -344,23 +448,25 @@ function showPending(session) {
     try {
       const access = await rpc('my_access');
       if (access === 'ok') { clearInterval(pendingTimer); await enter(session, true); }
-      else if (access === 'none') { await db.auth.signOut({ scope: 'local' }); showWelcome(); toast("Votre inscription n'a pas été acceptée."); }
+      else if (access === 'none') { localStorage.removeItem(DEJA); await db.auth.signOut({ scope: 'local' }); showWelcome(); toast("Votre inscription n'a pas été acceptée."); }
       else err.textContent = '';
     } catch (e) { err.textContent = explain(e); } finally { checking = false; }
   };
-  $app.replaceChildren(h('main', { class: 'connexion attente' }, h('div', {}, h('h1', {}, 'Cocon'),
+  ecranAccueil('attente', h('div', { class: 'carte' },
+    h('span', { class: 'rond' }, ico('horloge')),
     h('h2', {}, 'Votre inscription est envoyée'),
     h('p', {}, 'L’administrateur de la famille doit l’accepter. Ensuite seulement vous verrez les membres et les discussions.'),
     h('p', { class: 'doux' }, 'Vous pouvez laisser cette fenêtre ouverte : elle s’actualise toute seule.'),
     err,
-    h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, check) }, 'Vérifier maintenant'),
-    h('button', { class: 'lien', onclick: async () => { clearInterval(pendingTimer); await db.auth.signOut({ scope: 'local' }); showWelcome(); } }, 'Me déconnecter'))));
+    h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, check) }, ico('coche'), 'Vérifier maintenant'),
+    h('button', { class: 'lien', onclick: async () => { clearInterval(pendingTimer); await db.auth.signOut({ scope: 'local' }); showWelcome(); } }, 'Me déconnecter')));
   pendingTimer = setInterval(check, 8000);
 }
 
 /* ---------- Entrée, sortie, synchronisation ---------- */
 async function enter(session, isNew) {
   const access = await rpc('my_access');
+  if (access !== 'none') localStorage.setItem(DEJA, '1');
   if (access === 'pending') return showPending(session);
   if (access !== 'ok') { await db.auth.signOut({ scope: 'local' }); throw problem("Ce compte n'a plus accès au logiciel."); }
   clearInterval(pendingTimer);
@@ -385,6 +491,7 @@ async function enter(session, isNew) {
   schedule();
   alertPending();
   await alertPolls().catch(() => {});
+  alertNotice();
   syncWeather();
 }
 function leave() {
@@ -446,6 +553,7 @@ async function sync() {
     alertPending();
     await alertPolls();
     if (S !== state) return;
+    alertNotice();
     syncWeather();
     paintToday();
     if (people && $dialog.open && $dialog.querySelector('.inscriptions')) pendingDialog();
@@ -498,7 +606,7 @@ async function syncSeen(force) {
 async function syncRecent() {
   const state = S, cid = generalId();
   if (!cid) return false;
-  const rows = (await ask(db.from('messages').select('id, author_id, body, deleted_at, audio_ms, image_w, robot, bot_name').eq('conversation_id', cid).order('id', { ascending: false }).limit(3))).reverse();
+  const rows = (await ask(db.from('messages').select('id, author_id, body, deleted_at, audio_ms, image_w, robot, bot_name, bot_emoji').eq('conversation_id', cid).order('id', { ascending: false }).limit(3))).reverse();
   if (S !== state) return false;
   const changed = JSON.stringify(rows) !== JSON.stringify(S.recent);
   S.recent = rows;
@@ -525,13 +633,13 @@ async function syncWeather() {
 /* ---------- Alertes : sons, notifications et pastille ---------- */
 function paintBadge() {
   if (!S) return;
-  const count = personalUnread(S.convs) + (S.admin ? S.pending.length : 0) + S.newPolls.size;
+  const count = personalUnread(S.convs) + (S.admin ? S.pending.length : 0) + S.newPolls.size + (S.newNotice ? 1 : 0);
   setBadge(count, S.mood === 'dnd', count ? badgeImage(count) : null);
 }
 function announceAlert(title, body, tag, sound, open) {
   if (S.mood === 'dnd') return;
   sound();
-  // La notification est muette : c'est le son de Cocon qu'on entend.
+  // La notification est muette : c'est le son de Cocoon qu'on entend.
   const n = new Notification(title, { body, tag, silent: true });
   n.onclick = () => { focusWindow(); if (S) open(); };
 }
@@ -561,6 +669,23 @@ async function alertPolls() {
     }
   }
   for (const id of S.newPolls) if (!S.open.includes(id) || S.polls.get(id)?.voted) S.newPolls.delete(id);
+  paintBadge();
+}
+
+// Une annonce envoyée « avec notification » sonne chez tout le monde, sauf chez la personne qui l'a écrite.
+// Logiciel fermé à ce moment-là, ou « Ne pas déranger » : l'alerte attend.
+function alertNotice() {
+  const id = S.settings?.annonce_notif, text = setting('annonce'), key = `annonce-signalee:${S.me}`;
+  if (!text && S.newNotice) { S.newNotice = false; paintBadge(); }
+  if (!id || !text || S.mood === 'dnd' || S.settings.annonce_par === S.me || localStorage.getItem(key) === id) return;
+  localStorage.setItem(key, id);
+  if (!(S.view === 'home' && document.hasFocus())) S.newNotice = true;
+  announceAlert('Annonce de la famille', text, 'annonce', soundNotice, () => go('home'));
+  paintBadge();
+}
+function seenNotice() {
+  if (!S?.newNotice || S.view !== 'home' || !document.hasFocus()) return;
+  S.newNotice = false;
   paintBadge();
 }
 
@@ -597,7 +722,7 @@ function notify(c) {
   if (c.kind !== 'direct' || S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
   announceAlert(`Message de ${nameOf(c.last_author)}`, c.last_body, c.id, soundMessage, () => openConversation(c.id));
 }
-window.addEventListener('focus', () => { if (S?.view === 'chat' && S.current) { markRead(S.current); } });
+window.addEventListener('focus', () => { if (S?.view === 'chat' && S.current) { markRead(S.current); } seenNotice(); });
 window.addEventListener('online', () => { if (S) sync(); });
 async function markRead(cid) {
   const c = S.convs.find((x) => x.id === cid);
@@ -625,24 +750,28 @@ function menuButton() {
   return h('button', { class: 'contour menu', 'data-edit': 'texte:menu', onclick: menuDialog }, glyph('menu'), mot('menu', 'Menu'), badge(unreadCount()));
 }
 function menuDialog() {
-  const entry = (view, ...content) => h('button', { class: `entree ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => { closeDialog(); go(view); } }, ...content);
+  const me = person(S.me);
+  const entry = (view, name, ...content) => h('button', { class: `entree ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => { closeDialog(); go(view); } }, ico(name), ...content);
   const label = (key, def) => ecrit('span', `menu.${key}`, def);
-  openDialog(mot('menu', 'Menu'), h('div', { class: 'menu-liste' },
-    entry('home', label('accueil', 'Accueil')),
-    entry('messages', label('messages', 'Messages'), badge(unreadCount())),
-    entry('profile', label('profil', 'Mon profil')),
-    h('button', { class: 'entree', onclick: moodDialog }, label('statut', 'Mon statut'), status(S.me)),
-    entry('help', label('aide', 'Aide')),
-    S.admin && h('button', { class: `entree mode-edition ${S.edit ? 'actif' : ''}`, 'aria-pressed': String(S.edit), onclick: toggleEdition }, label('edition', 'Mode édition'), h('span', { class: 'doux petit' }, S.edit ? 'Activé' : '')),
-    S.admin && entry('bots', label('bot', 'Créer un bot')),
-    S.admin && entry('admin', label('admin', 'Administration'))),
-  h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+  const face = avatar(me);
+  openDialog(mot('menu', 'Menu'),
+    h('div', { class: 'compte-menu' }, face, h('div', {}, h('strong', {}, fullName(me)), h('span', { class: 'qui-je-suis' }, S.admin ? 'Administrateur' : 'Membre de la famille'))),
+    h('div', { class: 'menu-liste' },
+      entry('home', 'maison', label('accueil', 'Accueil')),
+      entry('messages', 'bulle', label('messages', 'Messages'), badge(unreadCount())),
+      entry('profile', 'personne', label('profil', 'Mon profil')),
+      h('button', { class: 'entree', onclick: moodDialog }, ico('cible'), label('statut', 'Mon statut'), status(S.me)),
+      entry('help', 'aide', label('aide', 'Aide')),
+      S.admin && h('button', { class: `entree mode-edition ${S.edit ? 'actif' : ''}`, 'aria-pressed': String(S.edit), onclick: toggleEdition }, ico('crayon'), label('edition', 'Mode édition'), S.edit && h('span', { class: 'etat doux' }, 'Activé')),
+      S.admin && entry('bots', 'robot', label('bot', 'Créer un bot')),
+      S.admin && entry('admin', 'reglages', label('admin', 'Administration'))),
+    h('div', { class: 'fin' }, fermer()));
 }
 const backButton = () => h('button', { class: 'contour retour', 'data-edit': 'texte:menu.accueil', onclick: () => go('home') }, glyph('retour'), mot('menu.accueil', 'Accueil'));
-const TITLES = { messages: ['messages', 'Messages'], profile: ['profil', 'Mon profil'], help: ['aide', 'Aide'], admin: ['admin', 'Administration'], bots: ['bots', 'Mes bots'] };
+const TITLES = { messages: ['messages', 'Messages', 'bulles'], profile: ['profil', 'Mon profil', 'personne'], help: ['aide', 'Aide', 'aide'], admin: ['admin', 'Administration', 'reglages'], bots: ['bots', 'Mes bots', 'robot'] };
 function renderTop() {
-  const [key, def] = TITLES[S.view];
-  document.getElementById('top')?.replaceChildren(backButton(), ecrit('h1', `menu.${key}`, def), menuButton());
+  const [key, def, name] = TITLES[S.view];
+  document.getElementById('top')?.replaceChildren(backButton(), avecIco(ecrit('h1', `menu.${key}`, def), name), menuButton());
 }
 // Met à jour ce qui dépend des conversations et des fiches, selon l'écran affiché.
 function refresh() {
@@ -666,9 +795,9 @@ function renderList() {
   const groups = of('group'), directs = of('direct');
   list.replaceChildren(
     ...of('general'),
-    h('div', { class: 'titre' }, ecrit('h2', 'liste.prives', 'Messages privés'), ecrit('button', 'liste.ecrire', 'Écrire', { class: 'contour', onclick: directDialog })),
+    h('div', { class: 'titre' }, avecIco(ecrit('h2', 'liste.prives', 'Messages privés'), 'personne'), avecIco(ecrit('button', 'liste.ecrire', 'Écrire', { class: 'contour', onclick: directDialog }), 'crayon')),
     ...(directs.length ? directs : [ecrit('p', 'liste.aucun-prive', 'Aucune conversation privée', { class: 'doux' })]),
-    h('div', { class: 'titre' }, ecrit('h2', 'liste.groupes', 'Groupes'), ecrit('button', 'liste.creer', 'Créer', { class: 'contour', onclick: groupDialog })),
+    h('div', { class: 'titre' }, avecIco(ecrit('h2', 'liste.groupes', 'Groupes'), 'groupe'), avecIco(ecrit('button', 'liste.creer', 'Créer', { class: 'contour', onclick: groupDialog }), 'plus')),
     ...(groups.length ? groups : [ecrit('p', 'liste.aucun-groupe', 'Aucun groupe pour le moment', { class: 'doux' })]));
 }
 function renderPage() {
@@ -678,6 +807,7 @@ function renderPage() {
     page.replaceChildren(h('div', { id: 'banner' }), homePage());
     page.querySelector('.grille').scrollTop = scroll;
     paintSalon();
+    seenNotice();
     return renderBanner();
   }
   if (S.view === 'chat') {
@@ -1004,7 +1134,7 @@ function renderHead() {
   const link = other ? h('button', { class: 'lien', onclick: () => showPerson(other.id) }, 'Voir la fiche')
     : c.kind === 'group' ? h('button', { class: 'lien', onclick: () => manageGroup(c) }, 'Gérer le groupe') : null;
   const autres = S.convs.reduce((n, x) => n + (x.id === c.id ? 0 : x.unread), 0);
-  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, mot('chat.conversations', 'Conversations'), badge(autres))),
+  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, ico('bulles'), mot('chat.conversations', 'Conversations'), badge(autres))),
     h('div', { class: `qui ${general ? 'salon-general' : ''}` }, here.length ? herePile(here) : convIcon(c), h('div', {}, h('h2', general ? { 'data-edit': 'reglage:salon' } : {}, other ? fullName(other) : convName(c)),
       h('p', { class: 'doux petit' }, other ? status(other.id) : [here.length > 0 && h('i', { class: 'point-vert', 'aria-hidden': 'true' }), h('span', { class: 'qui-lit', title: sub }, sub)], link))),
     h('button', { class: 'bouton appeler', 'data-edit': 'texte:chat.appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : mot('chat.appeler', 'Appeler')));
@@ -1013,10 +1143,12 @@ function renderChat(page) {
   const cid = S.current;
   const input = h('textarea', { rows: 1, maxLength: 4000, placeholder: mot('chat.saisie', 'Écrire un message'), 'data-edit': 'texte:chat.saisie', 'aria-label': 'Écrire un message', value: S.drafts.get(cid) || '' });
   const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight + 2}px`; };
-  const send = ecrit('button', 'chat.envoyer', 'Envoyer', { class: 'bouton', type: 'submit' });
+  const libelle = (key, def) => h('span', { class: 'libelle' }, mot(key, def));
+  const send = h('button', { class: 'bouton envoyer', type: 'submit', 'data-edit': 'texte:chat.envoyer' }, ico('envoyer'), mot('chat.envoyer', 'Envoyer'));
   const submit = () => {
     const body = input.value.trim();
     if (!body || send.disabled) return;
+    fermerSmileys();
     run(send, async () => {
       const to = S.replies.get(cid);
       await ask(db.from('messages').insert({ conversation_id: cid, body, ...(to ? { reply_to: to.id } : {}) }));
@@ -1031,10 +1163,11 @@ function renderChat(page) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') clearReply(cid);
   });
-  const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)), 'data-edit': 'texte:chat.vocal' }, glyph('micro'), mot('chat.vocal', 'Vocal'));
+  const smiley = h('button', { class: 'bouton second smiley-bouton', type: 'button', 'aria-expanded': 'false', title: 'Smileys', onclick: () => basculerSmileys(form, input), 'data-edit': 'texte:chat.smiley' }, ico('smiley'), libelle('chat.smiley', 'Smiley'));
+  const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)), 'data-edit': 'texte:chat.vocal' }, ico('micro'), libelle('chat.vocal', 'Vocal'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.value = ''; if (f) run(photo, () => offerPhoto(cid, f)); } });
-  const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click(), 'data-edit': 'texte:chat.photo' }, glyph('photo'), mot('chat.photo', 'Photo'));
-  const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, photo, vocal, send);
+  const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click(), 'data-edit': 'texte:chat.photo' }, ico('photo'), libelle('chat.photo', 'Photo'));
+  const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, smiley, photo, vocal, send);
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
     h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
     h('div', { class: 'reponse-a', id: 'reponse', hidden: true }),
@@ -1110,49 +1243,66 @@ async function syncPolls() {
   S.open = rows.map((p) => p.id);
   return JSON.stringify(rows) !== before;
 }
+const partDe = (p, i) => (p.counts && p.total ? Math.round((100 * p.counts[i]) / p.total) : null);
+// Le vote est définitif : on le fait confirmer, pour éviter un clic par erreur.
+const voter = (p, i, done, back) => confirmDialog(`Voter « ${p.options[i]} » ?`, 'Votre vote est secret. Il ne pourra plus être changé.', 'Voter', async () => { await rpc('vote', { poll: p.id, pick: i }); await done(); }, back);
+// Après un vote ou une clôture : on relit, puis on redessine l'écran affiché.
+async function apresSondage(id, back = closeDialog) {
+  await loadPolls([{ poll_id: id }]); await syncPolls();
+  if (S?.view === 'chat') renderThread(); else if (S?.view === 'home') renderPage();
+  paintBadge();
+  back();
+}
 // « inWindow » : la carte est dans la fenêtre des sondages en cours, où l'on revient après chaque action.
 function pollCard(id, fallback, inWindow) {
   const p = S.polls.get(id);
   if (!p) return fallback;
   const back = inWindow ? pollsDialog : closeDialog;
-  const done = async () => {
-    await loadPolls([{ poll_id: p.id }]); await syncPolls();
-    if (S?.view === 'chat') renderThread(); else if (S?.view === 'home') renderPage();
-    back();
-  };
+  const done = () => apresSondage(p.id, back);
   const choice = (label, i) => {
-    const share = p.counts && p.total ? Math.round((100 * p.counts[i]) / p.total) : null;
+    const share = partDe(p, i);
     const gauge = h('i', { class: 'jauge' });
     gauge.style.width = `${share || 0}%`;
-    // Le vote est définitif : on le fait confirmer, pour éviter un clic par erreur.
-    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => confirmDialog(`Voter « ${label} » ?`, 'Votre vote est secret. Il ne pourra plus être changé.', 'Voter', async () => { await rpc('vote', { poll: p.id, pick: i }); await done(); }, back) },
+    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => voter(p, i, done, back) },
       gauge, h('span', {}, label), share !== null && h('span', { class: 'voix' }, `${share} %`));
   };
   const count = p.total > 1 ? `${p.total} votes` : p.total ? '1 vote' : 'Aucun vote pour le moment';
   const note = p.counts || p.closed ? count : p.voted ? `✓ Vous avez voté. ${count} : les pourcentages s’affichent à partir de 3 votes.` : `${count}. Les pourcentages s’affichent après votre vote.`;
   return h('div', { class: 'sondage-carte', 'data-edit': !p.closed && !p.total ? `sondage:${p.id}` : null },
-    h('p', { class: 'doux petit' }, p.closed ? 'Sondage terminé' : p.voted ? 'Sondage' : 'Sondage : touchez votre choix'),
+    h('p', { class: 'doux petit avec-ico' }, ico('barres'), p.closed ? 'Sondage terminé' : p.voted ? 'Sondage' : 'Sondage : touchez votre choix'),
     h('h3', {}, p.question),
     p.options.map(choice),
     h('p', { class: 'doux petit' }, p.voted && p.counts && !p.closed ? `✓ Vous avez voté · ${note}` : note),
     h('p', { class: 'doux petit avis' }, 'Vote secret : personne ne voit qui a voté quoi.'),
-    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); await done(); }, back) }, 'Terminer le sondage'));
+    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); await done(); }, back) }, ico('coche'), 'Terminer le sondage'));
 }
 function pollsDialog() {
   if (!S.open.length) return closeDialog();
   openDialog(S.open.length > 1 ? 'Sondages en cours' : 'Sondage en cours',
     h('div', { class: 'sondages-encours' }, S.open.map((id) => pollCard(id, null, true))),
-    h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+    h('div', { class: 'fin' }, fermer()));
 }
-function pollStrip() {
+// Sur l'accueil : la question et ses choix, pour voter sans ouvrir de fenêtre.
+function carteSondage() {
   const polls = S.open.map((id) => S.polls.get(id)).filter(Boolean);
   if (!polls.length) return null;
-  const todo = polls.filter((p) => !p.voted).length;
-  const many = polls.length > 1;
-  return h('button', { type: 'button', class: 'encours', onclick: pollsDialog },
-    many ? ecrit('span', 'sondage.plusieurs', 'Sondages en cours', { class: 'etiquette' }) : ecrit('span', 'sondage.un', 'Sondage en cours', { class: 'etiquette' }),
-    h('strong', {}, many ? `${polls.length} sondages${todo ? `, ${todo} sans votre vote` : ''}` : polls[0].question),
-    h('span', { class: 'agir' }, todo ? 'Voter' : 'Voir'));
+  // Celui qui attend encore mon vote passe devant.
+  const p = polls.find((x) => !x.voted) || polls[0];
+  const others_ = polls.length - 1;
+  const choices = p.options.length > 4 ? p.options.slice(0, 3) : p.options;
+  const bar = (label, i) => {
+    const share = partDe(p, i), gauge = h('i');
+    gauge.style.width = `${share || 0}%`;
+    return h('button', { type: 'button', class: `barre ${p.voted ? '' : 'a-voter'}`, disabled: p.voted, title: p.voted ? label : `Voter « ${label} »`, onclick: () => voter(p, i, () => apresSondage(p.id), closeDialog) },
+      gauge, h('span', { class: 'nom' }, label), share !== null && h('span', {}, `${share} %`));
+  };
+  const hint = p.voted ? (p.counts ? ' · vous avez voté' : ' · voté, résultats à partir de 3 votes') : ' · touchez pour voter';
+  return h('div', { class: 'carte-sondage' },
+    h('button', { type: 'button', class: 'question', title: 'Voir le sondage en entier', onclick: pollsDialog },
+      h('span', { class: 'etq' }, mot(others_ ? 'sondage.plusieurs' : 'sondage.un', others_ ? 'Sondages en cours' : 'Sondage en cours'), others_ ? ` (+${others_})` : hint),
+      h('span', { class: 'q', 'data-edit': !p.total ? `sondage:${p.id}` : null }, p.question)),
+    h('div', { class: 'barres' }, choices.map(bar),
+      p.options.length > choices.length && h('button', { type: 'button', class: 'barre autres-choix', onclick: pollsDialog }, `+${p.options.length - choices.length} choix`)));
 }
 // Depuis « Mon profil », pour l'administrateur : la question, les choix, et c'est publié dans le salon.
 function pollDialog() {
@@ -1182,7 +1332,7 @@ function pollDialog() {
 }
 
 /* ---------- Répondre à un message ---------- */
-const sender = (m) => (m.robot ? m.bot_name || 'Robot Cocon' : m.author_id === S.me ? 'Vous' : nameOf(m.author_id));
+const sender = (m) => (m.robot ? m.bot_name || 'Robot Cocoon' : m.author_id === S.me ? 'Vous' : nameOf(m.author_id));
 // Un bot propose de compléter la fiche à qui n'a pas encore donné sa ville.
 function robotContent(m) {
   const me = person(S.me);
@@ -1264,8 +1414,8 @@ async function offerPhoto(cid, file) {
   const photo = await shrinkPhoto(file);
   const err = h('p', { class: 'erreur', role: 'alert' });
   openDialog('Envoyer cette photo ?', h('img', { class: 'grande-photo', src: photo.data, alt: '' }), err,
-    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Annuler'),
-      h('button', { class: 'bouton envoyer-photo', onclick: (e) => run(e.currentTarget, async () => { const to = S.replies.get(cid); const mid = await rpc('send_photo', { cid, ...photo }); await attachReply(cid, mid, to); closeDialog(); stuck = true; await sync(); }, err) }, 'Envoyer la photo')));
+    h('div', { class: 'fin' }, fermer('Annuler'),
+      h('button', { class: 'bouton envoyer-photo', onclick: (e) => run(e.currentTarget, async () => { const to = S.replies.get(cid); const mid = await rpc('send_photo', { cid, ...photo }); await attachReply(cid, mid, to); closeDialog(); stuck = true; await sync(); }, err) }, ico('envoyer'), 'Envoyer la photo')));
 }
 
 /* ---------- Réactions ---------- */
@@ -1285,7 +1435,7 @@ function reactionRow(m) {
   const open = S.picking === m.id;
   return h('div', { class: 'reactions' },
     [...given].map(([emoji, ids]) => h('button', { type: 'button', class: `reaction ${ids.includes(S.me) ? 'mienne' : ''}`, title: ids.map((id) => (id === S.me ? 'Vous' : nameOf(id))).join(', '), onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, `${emoji} ${ids.length}`)),
-    h('button', { type: 'button', class: 'repondre', onclick: () => replyTo(m) }, 'Répondre'),
+    h('button', { type: 'button', class: 'repondre', onclick: () => replyTo(m) }, ico('repondre'), 'Répondre'),
     open ? h('span', { class: 'palette' }, REACTIONS.map((emoji) => h('button', { type: 'button', 'aria-label': `Réagir ${emoji}`, onclick: (e) => run(e.currentTarget, () => reactTo(m, emoji)) }, emoji))) : null,
     h('button', { type: 'button', class: 'reagir', 'aria-expanded': String(open), 'aria-label': 'Réagir à ce message', title: 'Réagir', onclick: () => { S.picking = open ? null : m.id; renderThread(); } }, open ? '✕' : '☺'));
 }
@@ -1313,7 +1463,7 @@ async function startDirect(id) {
 function directDialog() {
   const list = others();
   openDialog('Écrire à qui ?', list.length ? h('div', { class: 'choix' }, list.map((p) => h('button', { onclick: (e) => run(e.currentTarget, () => startDirect(p.id)) }, avatar(p, 'mini'), h('span', {}, p.pseudo), status(p.id)))) : h('p', {}, ALONE),
-    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+    h('div', { class: 'fin' }, fermer()));
 }
 function groupDialog() {
   const list = others();
@@ -1354,20 +1504,46 @@ function manageGroup(c) {
 // Conversation privée qui attend une réponse de ma part, avec cette personne.
 const unreadFrom = (id) => S.convs.find((c) => c.kind === 'direct' && c.unread > 0 && c.member_ids.includes(id));
 const generalId = () => S?.convs.find((c) => c.kind === 'general')?.id;
-const logo = () => (setting('logo') ? h('img', { class: 'logo', src: setting('logo'), alt: '', 'data-edit': 'image:salon' }) : h('span', { class: 'logo', 'aria-hidden': 'true', 'data-edit': 'image:salon' }, setting('symbole')));
 const plural = (n) => (n > 1 ? `${n > 99 ? '99+' : n} nouveaux messages` : '1 nouveau message');
+// Au milieu de la carte : le cocon, sauf si l'administrateur a choisi un symbole ou une image.
+function medaillon() {
+  return h('span', { class: 'medaille', 'data-edit': 'image:salon', 'aria-hidden': 'true' }, signeSalon());
+}
+// La famille en ronde autour du médaillon : la moitié de chaque côté. Plus il y a de monde, plus on se serre.
+function ronde() {
+  const family = [...S.people.values()].sort(byName);
+  const shown = family.length > 12 ? family.slice(0, 11) : family;
+  const bubbles = shown.map((p) => h('button', { type: 'button', class: `proche ${statusOf(p.id)}`, 'data-proche': p.id, title: fullName(p), 'aria-label': fullName(p), onclick: () => showPerson(p.id) }, avatar(p)));
+  if (family.length > shown.length) bubbles.push(h('span', { class: 'proche plus' }, `+${family.length - shown.length}`));
+  const tight = bubbles.length > 6, size = bubbles.length > 10 ? 28 : tight ? 30 : 38, left = Math.ceil(bubbles.length / 2);
+  bubbles.forEach((el, i) => {
+    const side = i < left ? -1 : 1, count = side < 0 ? left : bubbles.length - left;
+    const rank = side < 0 ? left - 1 - i : i - left; // 0 : tout contre le médaillon
+    const first = bubbles.length > 10 ? 56 : tight ? 58 : 66, last = bubbles.length > 10 ? 154 : 150;
+    const step = count > 1 ? Math.min(46, (last - first) / (count - 1)) : 0;
+    const rise = count > 1 ? (tight ? 34 : 20) * rank / (count - 1) : 0;
+    el.style.marginLeft = `${side * (first + rank * step) - size / 2}px`;
+    el.style.top = `${2 + rise - size / 2}px`;
+    el.style.width = el.style.height = `${size}px`;
+    el.style.zIndex = String(count - rank);
+  });
+  return h('div', { class: `ronde ${tight ? 'ronde-serree' : ''}` }, bubbles);
+}
 function salonPanel() {
   const c = S.convs.find((x) => x.kind === 'general');
   // Les trois derniers messages ; ceux que je n'ai pas lus sont en gras.
   let unread = c.unread;
   const fresh = new Set([...S.recent].reverse().filter((m) => m.author_id !== S.me && !m.deleted_at && unread-- > 0).map((m) => m.id));
-  const preview = S.recent.length ? S.recent.map((m) => h('p', { class: `dit ${fresh.has(m.id) ? 'neuf' : ''}` }, h('b', {}, `${sender(m)} :`), ` ${excerpt(m)}`))
-    : h('p', { class: 'dit' }, 'Aucun message pour le moment');
+  const line = (m) => {
+    const face = m.robot ? teteBot(m.bot_emoji) : avatar(person(m.author_id));
+    face.classList.add('mini-tete');
+    return h('p', { class: `dit ${fresh.has(m.id) ? 'neuf' : ''}` }, face, h('span', { class: 'txt' }, h('b', {}, `${sender(m)} :`), ` ${excerpt(m)}`));
+  };
   return h('section', { class: 'salon', 'aria-label': c.name },
-    logo(), h('h2', { 'data-edit': 'reglage:salon' }, c.name),
-    c.unread ? h('p', { class: 'compte neuf' }, plural(c.unread)) : ecrit('p', 'salon.aucun', 'Aucun nouveau message', { class: 'compte' }),
-    h('div', { class: 'apercu' }, preview),
-    ecrit('button', 'salon.ouvrir', 'Ouvrir la discussion', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }),
+    medaillon(), ronde(), h('h2', { 'data-edit': 'reglage:salon' }, c.name),
+    c.unread ? h('p', { class: 'compte neuf' }, ico('bulle'), plural(c.unread)) : avecIco(ecrit('p', 'salon.aucun', 'Aucun nouveau message', { class: 'compte' }), 'bulle'),
+    h('div', { class: 'apercu' }, S.recent.length ? S.recent.map(line) : h('p', { class: 'dit' }, 'Aucun message pour le moment')),
+    avecIco(ecrit('button', 'salon.ouvrir', 'Ouvrir la discussion', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }), 'bulles'),
     h('button', { class: 'bouton appeler vocal-salon', 'data-edit': 'texte:salon.vocal', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
     h('p', { class: 'qui-parle doux petit' }));
 }
@@ -1375,10 +1551,11 @@ function salonPanel() {
 function paintSalon() {
   const button = S && document.querySelector('.vocal-salon');
   if (!button) return;
+  for (const el of document.querySelectorAll('[data-proche]')) el.className = `proche ${statusOf(el.dataset.proche)}`;
   const inside = call?.cid === generalId();
   const there = [...S.vocal].filter((id) => id !== S.me);
   button.disabled = inside;
-  button.replaceChildren(glyph('micro'), inside ? 'Vous êtes dans le vocal' : there.length ? `Rejoindre le vocal (${there.length})` : mot('salon.vocal', 'Parler en vocal'));
+  button.replaceChildren(ico('micro'), inside ? 'Vous êtes dans le vocal' : there.length ? `Rejoindre le vocal (${there.length})` : mot('salon.vocal', 'Parler en vocal'));
   button.classList.toggle('actif', there.length > 0);
   document.querySelector('.qui-parle').textContent = there.length ? `En vocal : ${there.map(nameOf).join(', ')}` : '';
 }
@@ -1388,18 +1565,33 @@ function greeting() {
   const me = person(S.me), w = S.weather;
   return h('div', { class: `bonjour ${w ? `meteo ${w.kind}` : ''}` },
     w && weatherScene(w.kind),
-    h('div', { class: 'salut' }, h('strong', {}, ecrit('span', 'bonjour', 'Bonjour'), ' ', h('span', { 'data-edit': `fiche:${S.me}` }, fullName(me))), h('span', { class: 'date-jour' }, today()), h('span', { class: 'heure-jour' }, hour(Date.now())),
+    h('div', { class: 'salut' }, h('strong', {}, ecrit('span', 'bonjour', 'Bonjour'), ' ', h('span', { 'data-edit': `fiche:${S.me}` }, fullName(me))),
+      h('span', { class: 'date-jour' }, ico('calendrier'), h('span', {}, today())), h('span', { class: 'heure-jour' }, ico('horloge'), h('span', {}, hour(Date.now()))),
       !me.city && !me.postcode && ecrit('button', 'accueil.ma-ville', 'Ajouter ma ville pour la météo', { type: 'button', class: 'lien ma-ville', onclick: () => go('profile') })),
     w && h('div', { class: 'temps', title: `${METEOS[w.kind]} à ${w.place}` }, weatherIcon(w.kind), h('strong', {}, `${w.temp} °C`), h('span', {}, w.place), h('span', { class: 'cache' }, METEOS[w.kind])));
 }
 function paintToday() {
   for (const [name, text] of [['date-jour', today], ['heure-jour', () => hour(Date.now())]]) {
-    const el = document.querySelector(`.entete-accueil .${name}`);
+    const el = document.querySelector(`.entete-accueil .${name} > span`);
     if (el && el.textContent !== text()) el.textContent = text();
   }
 }
 // L'heure de l'accueil avance toute seule.
 setInterval(() => { if (S) paintToday(); }, 5000);
+// L'annonce de la famille. Elle porte « Nouveau » pendant deux jours.
+const DEUX_JOURS = 48 * 3600000;
+function carteAnnonce() {
+  const notice = setting('annonce');
+  // Une annonce qui répète la phrase sous le titre ne s'affiche pas deux fois.
+  if (!notice || notice.toLocaleLowerCase('fr') === setting('soustitre').toLocaleLowerCase('fr')) {
+    return S.edit ? h('div', { class: 'carte-annonce a-ajouter', 'data-edit': 'reglage:annonce' }, 'Emplacement de l’annonce (vide pour le moment)') : null;
+  }
+  const at = Date.parse(S.settings.annonce_date);
+  return h('div', { class: 'carte-annonce' }, h('span', { class: 'rond' }, ico('annonce')),
+    h('div', { class: 'texte' },
+      h('p', { class: 'etq' }, ecrit('span', 'annonce.titre', 'Annonce'), at && Date.now() - at < DEUX_JOURS ? h('span', { class: 'neuf' }, 'Nouveau') : null),
+      h('p', { class: 'gros', 'data-edit': 'reglage:annonce' }, linkify(notice))));
+}
 function homePage() {
   const waiting = S.convs.filter((c) => c.unread > 0);
   const total = unreadCount();
@@ -1413,51 +1605,46 @@ function homePage() {
   // Le salon général au milieu, la famille répartie de chaque côté.
   const family = [...S.people.values()].sort(byName);
   const half = Math.ceil(family.length / 2);
-  // L'annonce qui répète la phrase sous le titre ne s'affiche pas deux fois.
-  const notice = setting('annonce');
-  const repeated = notice.toLocaleLowerCase('fr') === setting('soustitre').toLocaleLowerCase('fr');
   const marque = setting('marque');
+  const cards = [carteAnnonce(), carteSondage()].filter(Boolean);
   return h('div', { class: 'accueil' },
     h('header', { class: 'entete-accueil' },
       greeting(),
       h('div', { class: 'marque' }, marque ? h('img', { class: 'marque-image', src: marque, alt: '', 'data-edit': 'image:marque' }) : h('span', { class: 'cocon', 'aria-hidden': 'true', 'data-edit': 'image:marque' }),
         h('div', {}, h('h1', { 'data-edit': 'reglage:title' }, setting('title')), h('p', { class: 'soustitre', 'data-edit': 'reglage:soustitre' }, setting('soustitre')))),
       h('div', { class: 'commandes' },
-        total > 0 && h('button', { class: 'bouton second lire', onclick: read },
+        total > 0 && h('button', { class: 'bouton second lire', onclick: read }, ico('bulle'),
           total > 1 ? [`${total > 99 ? '99+' : total} `, h('span', { class: 'long' }, 'nouveaux '), 'messages'] : ['1 ', h('span', { class: 'long' }, 'nouveau '), 'message']),
         h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
-        h('button', { class: 'bouton menu', 'data-edit': 'texte:menu', onclick: menuDialog }, glyph('menu'), mot('menu', 'Menu')))),
-    notice && !repeated && h('p', { class: 'annonce', 'data-edit': 'reglage:annonce' }, linkify(notice)),
-    S.edit && (!notice || repeated) && h('p', { class: 'annonce a-ajouter', 'data-edit': 'reglage:annonce' }, 'Emplacement de l’annonce (vide pour le moment)'),
-    pendingStrip(),
-    pollStrip(),
-    h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''}` },
+        h('button', { class: 'bouton menu', 'data-edit': 'texte:menu', onclick: menuDialog }, ico('menu'), mot('menu', 'Menu')))),
+    h('div', { class: 'zone' }, pendingStrip(), cards.length > 0 && h('div', { class: 'cartes' }, cards)),
+    h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''} ${family.length > 8 ? 'foule' : ''}` },
       h('div', { class: 'cote' }, family.slice(0, half).map(card)), salonPanel(), h('div', { class: 'cote' }, family.slice(half).map(card)))));
 }
 function showPerson(id) {
   const p = person(id);
   if (!p) return;
   const out = (href, label) => h('a', { href, target: '_blank', rel: 'noreferrer' }, label);
-  const list = (rows) => h('dl', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+  const list = (rows) => h('dl', {}, rows.map(([k, v, name = 'lien']) => h('div', {}, h('dt', {}, ico(name), k), h('dd', {}, v))));
   const social = networks().map(([k, label]) => { const v = typeof p.socials[k] === 'string' ? p.socials[k] : ''; return [label, /^https?:\/\//i.test(v) ? out(v, v) : v]; }).filter(([, v]) => v);
   const birthday = p.birthday && new Date(`${p.birthday}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   const emergency = [
-    ['Téléphone', p.phone && out(`tel:${p.phone.replace(/[^\d+]/g, '')}`, p.phone)],
-    ['E-mail', p.contact_email && out(`mailto:${encodeURIComponent(p.contact_email).replace('%40', '@')}`, p.contact_email)],
+    ['Téléphone', p.phone && out(`tel:${p.phone.replace(/[^\d+]/g, '')}`, p.phone), 'telephone'],
+    ['E-mail', p.contact_email && out(`mailto:${encodeURIComponent(p.contact_email).replace('%40', '@')}`, p.contact_email), 'mail'],
   ].filter(([, v]) => v);
   const about = [
-    ['Dernière connexion', statusOf(p.id) === 'offline' && S.seen.has(p.id) && lastSeen(S.seen.get(p.id))],
-    ['Ville', `${p.postcode} ${p.city}`.trim()],
+    ['Dernière connexion', statusOf(p.id) === 'offline' && S.seen.has(p.id) && lastSeen(S.seen.get(p.id)), 'horloge'],
+    ['Ville', `${p.postcode} ${p.city}`.trim(), 'pin'],
   ].filter(([, v]) => v);
   openDialog(fullName(p), h('div', { class: 'rang' }, h('span', { class: 'porte-photo', 'data-edit': `photo:${p.id}` }, avatar(p, 'grand')), h('div', {}, status(p.id), p.full_name ? h('p', { class: 'doux', 'data-edit': `fiche:${p.id}` }, p.pseudo) : null)),
     about.length ? list(about) : null,
-    ecrit('h3', 'fiche.reseaux', 'Réseaux sociaux'),
+    avecIco(ecrit('h3', 'fiche.reseaux', 'Réseaux sociaux'), 'partage'),
     social.length ? list(social) : h('p', { class: 'doux' }, id === S.me ? "Vous n'en avez pas encore ajouté." : `${p.pseudo} n'en a pas encore ajouté.`),
-    birthday ? list([['Anniversaire', birthday]]) : null,
-    id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, 'Modifier ma fiche')
-      : ecrit('button', 'fiche.ecrire', 'Écrire un message', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }),
-    emergency.length ? h('div', { class: 'urgence' }, ecrit('h3', 'urgence', 'En cas d’urgence'), list(emergency)) : null,
-    h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+    birthday ? list([['Anniversaire', birthday, 'gateau']]) : null,
+    id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, ico('crayon'), 'Modifier ma fiche')
+      : avecIco(ecrit('button', 'fiche.ecrire', 'Écrire un message', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }), 'bulle'),
+    emergency.length ? h('div', { class: 'urgence' }, avecIco(ecrit('h3', 'urgence', 'En cas d’urgence'), 'alerte'), list(emergency)) : null,
+    h('div', { class: 'fin' }, fermer()));
   $dialog.querySelector('h2').dataset.edit = `fiche:${p.id}`;
 }
 
@@ -1472,15 +1659,15 @@ function pendingStrip() {
 function pendingRows() {
   const answer = async (action) => { await action(); await sync(); if (S && S.view !== 'chat') renderPage(); };
   return S.pending.map((p) => h('div', { class: 'demande' },
-    h('div', {}, h('strong', {}, fullName(p)), h('p', { class: 'doux petit' }, `Pseudo : ${p.pseudo}`), h('p', { class: 'doux petit' }, [p.contact_email, p.phone, `${p.postcode} ${p.city}`.trim()].filter(Boolean).join(' · '))),
+    h('div', {}, h('strong', {}, fullName(p)), h('p', { class: 'doux petit' }, [p.contact_email, p.phone, `${p.postcode} ${p.city}`.trim()].filter(Boolean).join(' · '))),
     h('div', { class: 'rang' },
-      h('button', { type: 'button', class: 'bouton accepter', onclick: (e) => run(e.currentTarget, () => answer(async () => { await rpc('admin_approve', { member: p.id }); toast(`${fullName(p)} fait maintenant partie de la famille`); })) }, 'Accepter'),
-      h('button', { type: 'button', class: 'bouton second refuser', onclick: () => confirmDialog(`Refuser ${fullName(p)} ?`, 'Ce compte sera effacé. Si cette personne ne fait pas partie de la famille, changez aussi le code familial.', 'Refuser', async () => { await server({ action: 'remove_member', member: p.id }); await sync(); if (S && S.view !== 'chat') renderPage(); closeDialog(); }) }, 'Refuser'))));
+      h('button', { type: 'button', class: 'bouton accepter', onclick: (e) => run(e.currentTarget, () => answer(async () => { await rpc('admin_approve', { member: p.id }); toast(`${fullName(p)} fait maintenant partie de la famille`); })) }, ico('coche'), 'Accepter'),
+      h('button', { type: 'button', class: 'bouton second refuser', onclick: () => confirmDialog(`Refuser ${fullName(p)} ?`, 'Ce compte sera effacé. Si cette personne ne fait pas partie de la famille, changez aussi le code familial.', 'Refuser', async () => { await server({ action: 'remove_member', member: p.id }); await sync(); if (S && S.view !== 'chat') renderPage(); closeDialog(); }) }, ico('croix'), 'Refuser'))));
 }
 function pendingDialog() {
   if (!S.pending.length) return closeDialog();
   openDialog('Inscriptions à valider', h('div', { class: 'inscriptions' }, pendingRows()),
-    h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+    h('div', { class: 'fin' }, fermer()));
 }
 
 /* ---------- Mon profil ---------- */
@@ -1505,11 +1692,12 @@ function profilePage() {
   const preview = h('div', {}, avatar(p, 'grand'));
   const show = () => preview.replaceChildren(avatar({ ...p, avatar: picture }, 'grand'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) run(null, async () => { picture = await shrink(file.files[0]); file.value = ''; show(); }, err); } });
-  const save = ecrit('button', 'profil.enregistrer', 'Enregistrer mon profil', { class: 'bouton', type: 'submit' });
+  const save = avecIco(ecrit('button', 'profil.enregistrer', 'Enregistrer mon profil', { class: 'bouton', type: 'submit' }), 'coche');
   const form = h('form', { class: 'bloc', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = Object.fromEntries(new FormData(form));
     const pseudo = f.pseudo.trim();
     if ([...pseudo].length < 2) throw problem('Le pseudo doit faire au moins 2 caractères.');
+    if (!f.phone.trim() && !f.contact_email.trim()) throw problem('Indiquez au moins un numéro de téléphone ou une adresse e-mail.');
     // Les réseaux masqués par l'administrateur gardent leur valeur.
     const socials = { ...person(S.me).socials };
     for (const [k] of networks()) { const v = f[`s_${k}`].trim(); if (v) socials[k] = v; else delete socials[k]; }
@@ -1519,35 +1707,35 @@ function profilePage() {
     }).eq('id', S.me));
     await syncPeople(); toast('Profil enregistré'); syncWeather();
   }, err); } },
-  h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Choisir une image'), file,
+  h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, ico('crayon'), 'Choisir une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
-  h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 })),
-  h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' })),
-  h('div', {}, ecrit('h3', 'profil.chez', 'Chez moi'), ecrit('p', 'profil.chez-aide', 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.', { class: 'doux petit' })),
-  h('div', { class: 'deux' }, field('Ville', { name: 'city', value: p.city, maxLength: 80 }), field('Code postal', { name: 'postcode', value: p.postcode, maxLength: 10 })),
-  h('div', {}, ecrit('h3', 'urgence', 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Les deux sont obligatoires.')),
+  h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }, null, 'arobase'), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 }, null, 'personne')),
+  h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' }, null, 'gateau')),
+  h('div', {}, avecIco(ecrit('h3', 'profil.chez', 'Chez moi'), 'pin'), ecrit('p', 'profil.chez-aide', 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.', { class: 'doux petit' })),
+  h('div', { class: 'deux' }, field('Ville', { name: 'city', value: p.city, maxLength: 80 }, null, 'pin'), field('Code postal', { name: 'postcode', value: p.postcode, maxLength: 10 }, null, 'poste')),
+  h('div', {}, avecIco(ecrit('h3', 'urgence', 'En cas d’urgence'), 'alerte'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Il en faut au moins un. Les changer ici ne change pas la façon de vous connecter.')),
   h('div', { class: 'deux' },
-    field('Téléphone', { name: 'phone', value: p.phone, required: true, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, required: true, type: 'email', maxLength: 120 })),
-  h('div', {}, ecrit('h3', 'profil.reseaux', 'Mes réseaux sociaux'), ecrit('p', 'profil.reseaux-aide', "Facultatif. Mettez un nom d'utilisateur ou un lien.", { class: 'doux petit' })),
-  h('div', { class: 'deux' }, networks().map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }))),
+    field('Téléphone', { name: 'phone', value: p.phone, maxLength: 40, type: 'tel' }, null, 'telephone'), field('E-mail', { name: 'contact_email', value: p.contact_email, type: 'email', maxLength: 120 }, null, 'mail')),
+  h('div', {}, avecIco(ecrit('h3', 'profil.reseaux', 'Mes réseaux sociaux'), 'partage'), ecrit('p', 'profil.reseaux-aide', "Facultatif. Mettez un nom d'utilisateur ou un lien.", { class: 'doux petit' })),
+  h('div', { class: 'deux' }, networks().map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }, null, 'lien'))),
   err, h('div', {}, save));
 
   const err2 = h('p', { class: 'erreur', role: 'alert' });
-  const change = h('button', { class: 'bouton second', type: 'submit' }, 'Changer le mot de passe');
+  const change = h('button', { class: 'bouton second', type: 'submit' }, ico('cadenas'), 'Changer le mot de passe');
   const pass = h('form', { class: 'bloc', onsubmit: (e) => { e.preventDefault(); run(change, async () => {
     const { password, again } = Object.fromEntries(new FormData(pass));
     if (password !== again) throw problem('Les deux mots de passe ne sont pas identiques.');
     await ask(db.auth.updateUser({ password })); pass.reset(); toast('Mot de passe changé');
   }, err2); } },
-  h('h3', {}, 'Mot de passe'),
-  h('div', { class: 'deux' }, field('Nouveau mot de passe', { name: 'password', type: 'password', required: true, minLength: 8, maxLength: 72 }), field('Une deuxième fois', { name: 'again', type: 'password', required: true })),
+  avecIco(h('h3', {}, 'Mot de passe'), 'cadenas'),
+  h('div', { class: 'deux' }, secretField('Nouveau mot de passe', { name: 'password', required: true, minLength: 8, maxLength: 72 }), secretField('Une deuxième fois', { name: 'again', required: true })),
   err2, h('div', {}, change));
   return h('div', { class: 'contenu' },
-    S.admin && h('div', { class: 'bloc' }, h('div', {}, ecrit('h3', 'profil.sondages', 'Sondages'), ecrit('p', 'profil.sondages-aide', 'Posez une question à toute la famille, dans le salon général.', { class: 'doux petit' })),
-      h('div', {}, ecrit('button', 'profil.nouveau-sondage', 'Nouveau sondage', { type: 'button', class: 'bouton nouveau-sondage', onclick: pollDialog }))),
+    S.admin && h('div', { class: 'bloc' }, h('div', {}, avecIco(ecrit('h3', 'profil.sondages', 'Sondages'), 'barres'), ecrit('p', 'profil.sondages-aide', 'Posez une question à toute la famille, dans le salon général.', { class: 'doux petit' })),
+      h('div', {}, avecIco(ecrit('button', 'profil.nouveau-sondage', 'Nouveau sondage', { type: 'button', class: 'bouton nouveau-sondage', onclick: pollDialog }), 'barres'))),
     form, pass,
-    h('div', { class: 'bloc' }, h('div', {}, h('button', { class: 'bouton second', onclick: () => db.auth.signOut({ scope: 'local' }) }, 'Me déconnecter')),
-      !S.admin && h('div', {}, h('button', { class: 'lien danger', onclick: () => confirmDialog('Supprimer votre compte ?', 'Votre compte et votre fiche seront effacés définitivement. Vos messages resteront, sous le nom «\u00a0Ancien membre\u00a0».', 'Supprimer mon compte', async () => { await server({ action: 'delete_me' }); await db.auth.signOut({ scope: 'local' }); }) }, 'Supprimer mon compte'))));
+    h('div', { class: 'bloc' }, h('div', {}, h('button', { class: 'bouton second', onclick: () => db.auth.signOut({ scope: 'local' }) }, ico('sortie'), 'Me déconnecter')),
+      !S.admin && h('div', {}, h('button', { class: 'lien danger', onclick: () => confirmDialog('Supprimer votre compte ?', 'Votre compte et votre fiche seront effacés définitivement. Vos messages resteront, sous le nom «\u00a0Ancien membre\u00a0».', 'Supprimer mon compte', async () => { await server({ action: 'delete_me' }); await db.auth.signOut({ scope: 'local' }); }) }, ico('corbeille'), 'Supprimer mon compte'))));
 }
 
 /* ---------- Aide ---------- */
@@ -1559,12 +1747,14 @@ function helpPage() {
   return h('div', { class: 'contenu aide' },
     part('parler', 'Parler avec la famille',
       li('salon', 'Le salon général est au milieu de l’accueil : «\u00a0Ouvrir la discussion\u00a0» pour écrire, «\u00a0Parler en vocal\u00a0» pour appeler toute la famille.'),
+      li('ronde', 'Autour du cocon, les personnes inscrites. Une bordure verte : la personne est en ligne. Cliquez sur elle pour voir sa fiche.'),
       li('fiches', 'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.'),
+      li('smileys', 'Le bouton «\u00a0Smiley\u00a0», à côté de la zone d’écriture, ouvre tous les smileys.'),
       li('photos', 'Le bouton «\u00a0Photo\u00a0» envoie une image. Cliquez sur une image reçue pour l’agrandir.'),
       li('reactions', 'Sous un message, le petit visage ☺ permet de réagir sans écrire.'),
       li('repondre', '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.'),
-      fixe('Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.'),
-      li('sondage-cours', 'Quand un sondage est ouvert, «\u00a0Sondage en cours\u00a0» s’affiche en haut de l’accueil : cliquez dessus pour voter.'),
+      li('annonce', '«\u00a0Annonce\u00a0», en haut de l’accueil, est le message important de la famille.'),
+      fixe('Sondage : touchez votre choix, sur l’accueil ou dans le salon général, puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.'),
       fixe('Personne ne voit si vous avez lu un message.'),
       li('absent', 'Sous la photo d’une personne absente, on lit sa dernière connexion.'),
       li('bots', 'Des bots écrivent parfois dans le salon général : bon appétit, rappel, nouveau sondage.'),
@@ -1580,13 +1770,14 @@ function helpPage() {
       li('appeler', '«\u00a0Appeler\u00a0», en haut d’une discussion, fait sonner les participants. Pour rejoindre un appel déjà commencé, cliquez sur «\u00a0Appeler\u00a0» dans la même discussion.'),
       li('raccrocher', 'Terminez avec «\u00a0Raccrocher\u00a0». En mode «\u00a0Ne pas déranger\u00a0», les appels ne sonnent pas.')),
     part('statuts', 'Les statuts',
-      li('cadre', 'Le cadre de couleur autour de chaque photo indique si la personne est là.'),
+      li('cadre', 'La pastille de couleur, sous chaque nom, indique si la personne est là.'),
       li('vert', 'Vert, «\u00a0En ligne\u00a0» : la personne a le logiciel en marche, même réduit.'),
       li('rouge', 'Rouge, «\u00a0Ne pas déranger\u00a0» : elle est occupée et ne reçoit pas de notifications.'),
       li('gris', 'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé.'),
       li('changer', 'Pour mettre «\u00a0Ne pas déranger\u00a0», cliquez sur votre statut en haut à droite de l’accueil.')),
-    part('fiche', 'Ma fiche',
+    part('fiche', 'Ma fiche et ma connexion',
       li('profil', "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom, vos réseaux sociaux et vos contacts d’urgence."),
+      li('connexion', 'Vous vous connectez avec l’adresse e-mail ou le numéro de téléphone donné à l’inscription, et votre mot de passe.'),
       li('reseaux', 'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.')),
     h('section', { class: 'bloc' }, h('h3', {}, 'Qui peut voir quoi'), h('ul', {}, [
       'Toute la famille voit les fiches et le salon général.',
@@ -1599,9 +1790,11 @@ function helpPage() {
       li('oublie', 'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».'),
       li('perdue', '«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.'),
       li('demarrage', 'Le logiciel s’ouvre tout seul quand l’ordinateur s’allume.'),
-      li('sons', 'Un son et une pastille rouge signalent un message privé ou un nouveau sondage (son plus fort), tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.'),
+      li('maj', 'Sur Windows, les nouvelles versions arrivent toutes seules : cliquez sur «\u00a0Redémarrer maintenant\u00a0» quand le bandeau apparaît.'),
+      li('sons', 'Un son et une pastille rouge signalent un message privé, un nouveau sondage (son plus fort) ou une annonce importante, tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.'),
+      li('manquee', 'Une annonce envoyée pendant que votre logiciel était fermé est signalée à son ouverture.'),
       li('silence', 'En mode «\u00a0Ne pas déranger\u00a0», aucun son.')),
-    h('p', { class: 'doux petit' }, `Version ${config.version}`));
+    h('p', { class: 'doux petit' }, `Cocoon, version ${config.version}. Drapeaux des smileys : Twemoji (licence CC-BY 4.0).`));
 }
 
 /* ---------- Administration ---------- */
@@ -1614,12 +1807,12 @@ function adminPage() {
     const c = [...crypto.getRandomValues(new Uint8Array(12))].map((n) => letters[n % 32]).join('').replace(/(.{4})(?=.)/g, '$1-');
     await rpc('admin_set_code', { new_code: c }); code.textContent = c; closeDialog(); toast('Nouveau code enregistré');
   });
-  const reset = (p) => confirmDialog(`Donner un mot de passe provisoire à ${p.pseudo} ?`, 'Son mot de passe actuel ne marchera plus.', 'Créer le mot de passe', async () => {
+  const reset = (p) => confirmDialog(`Donner un mot de passe provisoire à ${fullName(p)} ?`, 'Son mot de passe actuel ne marchera plus.', 'Créer le mot de passe', async () => {
     const { password } = await server({ action: 'reset_password', member: p.id });
-    openDialog('Mot de passe provisoire', h('p', {}, `Transmettez-le à ${p.pseudo} par téléphone ou SMS. Il ne sera plus affiché ensuite.`), h('div', { class: 'code' }, password),
+    openDialog('Mot de passe provisoire', h('p', {}, `Transmettez-le à ${fullName(p)} par téléphone ou SMS. Il ne sera plus affiché ensuite.`), h('div', { class: 'code' }, password),
       h('p', { class: 'doux petit' }, 'À changer après la connexion, dans «\u00a0Mon profil\u00a0».'), h('div', { class: 'fin' }, h('button', { class: 'bouton', onclick: closeDialog }, "C'est noté")));
   });
-  const remove = (p) => confirmDialog(`Retirer ${p.pseudo} ?`, "Son compte et sa fiche seront effacés définitivement. Ses messages resteront, sous le nom «\u00a0Ancien membre\u00a0». Pensez à changer le code familial si cette personne le connaît.", 'Retirer du logiciel', async () => {
+  const remove = (p) => confirmDialog(`Retirer ${fullName(p)} ?`, "Son compte et sa fiche seront effacés définitivement. Ses messages resteront, sous le nom «\u00a0Ancien membre\u00a0». Pensez à changer le code familial si cette personne le connaît.", 'Retirer du logiciel', async () => {
     await server({ action: 'remove_member', member: p.id }); closeDialog(); await sync();
   });
   const used = h('p', {}, 'Calcul…');
@@ -1636,12 +1829,13 @@ function adminPage() {
       h('p', {}, 'Il faut ce code pour créer un compte. Donnez-le seulement aux membres de la famille.'), code, err,
       h('div', { class: 'rang' }, h('button', { class: 'bouton', onclick: () => navigator.clipboard.writeText(code.textContent).then(() => toast('Code copié'), () => toast('Sélectionnez le code pour le copier')) }, 'Copier le code'), h('button', { class: 'bouton second', onclick: newCode }, 'Changer le code'))),
     h('section', { class: 'bloc' }, h('h3', {}, `Membres inscrits (${S.people.size})`),
-      h('div', {}, [...S.people.values()].sort(byName).map((p) => h('div', { class: 'gestion' }, avatar(p, 'mini'), h('span', { class: 'nom' }, p.pseudo + (p.id === S.me ? ' (vous)' : '')),
+      h('div', {}, [...S.people.values()].sort(byName).map((p) => h('div', { class: 'gestion' }, avatar(p, 'mini'), h('span', { class: 'nom' }, fullName(p) + (p.id === S.me ? ' (vous)' : '')),
         ...(p.id === S.me ? [] : [h('button', { class: 'lien', onclick: () => reset(p) }, 'Mot de passe provisoire'), h('button', { class: 'lien danger', onclick: () => remove(p) }, 'Retirer')]))))),
     h('section', { class: 'bloc aide' }, h('h3', {}, 'Mode d’emploi'), h('ol', {},
-      ["Inviter quelqu'un : envoyez-lui le lien de téléchargement et le code familial. La personne choisit elle-même son pseudo et son mot de passe.",
+      ["Inviter quelqu'un : envoyez-lui le lien de téléchargement et le code familial. La personne s’inscrit avec son e-mail ou son numéro de téléphone, son nom et un mot de passe.",
         "Après son inscription, cliquez sur «\u00a0Accepter\u00a0» (bandeau «\u00a0À valider\u00a0» sur l'accueil). Avant cela, elle ne voit rien.",
-        "Mot de passe oublié : cliquez sur «\u00a0Mot de passe provisoire\u00a0» à côté de son pseudo et transmettez-lui le résultat.",
+        "Mot de passe oublié : cliquez sur «\u00a0Mot de passe provisoire\u00a0» à côté de son nom et transmettez-lui le résultat.",
+        "Prévenir toute la famille : écrivez une annonce et cochez «\u00a0Envoyer une notification\u00a0».",
         "Retirer quelqu'un : cliquez sur «\u00a0Retirer\u00a0», puis changez le code familial.",
         "Si le code circule en dehors de la famille : cliquez sur «\u00a0Changer le code\u00a0».",
         "Dans le salon général, vous pouvez supprimer le message de n'importe qui.",
@@ -1666,31 +1860,40 @@ function settingsForm() {
     dot.style.background = row[index];
     return option('radio', name, k, k === (Object.hasOwn(table, setting(name)) ? setting(name) : fallback), dot, row[0]);
   }));
-  const preview = h('div', {});
-  const show = () => preview.replaceChildren(picture ? h('img', { class: 'logo', src: picture, alt: 'Image choisie' }) : h('span', { class: 'doux petit' }, 'Aucune image : le symbole est utilisé.'));
-  show();
-  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) run(null, async () => { picture = await squareLogo(file.files[0]); file.value = ''; show(); }, err); } });
+  const preview = h('div', { class: 'options symboles' });
+  // Au milieu du salon : le cocon, un symbole ou une image.
+  const show = (chosen) => preview.replaceChildren(...[
+    option('radio', 'medaillon', 'cocon', chosen === 'cocon', h('span', { class: 'tete-robot petit-cocon' }), 'Le cocon'),
+    ...SYMBOLES.map((s) => option('radio', 'medaillon', `symbole:${s}`, chosen === `symbole:${s}`, s)),
+    picture && option('radio', 'medaillon', 'image', chosen === 'image', h('img', { class: 'logo', src: picture, alt: 'Mon image' }), 'Mon image'),
+  ].filter(Boolean));
+  const middle = setting('medaillon');
+  show(middle === 'image' && picture ? 'image' : middle === 'symbole' ? `symbole:${setting('symbole')}` : 'cocon');
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) run(null, async () => { picture = await squareLogo(file.files[0]); file.value = ''; show('image'); }, err); } });
   const store = async (data) => {
     await rpc('admin_set_settings', { new_data: data });
     await sync(); renderPage(); toast('Réglages enregistrés pour toute la famille');
   };
   const form = h('form', { class: 'bloc reglages', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = new FormData(form);
+    const [medaillon, symbole] = String(f.get('medaillon')).split(':');
     // Les textes et l'image changés en mode édition sont gardés.
-    await store({ ...S.settings, title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
-      police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage') });
+    await store({ ...S.settings, title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), accent: f.get('accent'), fond: f.get('fond'),
+      police: f.get('police'), taille: f.get('taille'), medaillon, symbole: symbole || setting('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage'),
+      ...nouvelleAnnonce(f.get('annonce').trim(), f.has('notifier')) });
   }, err); } },
   h('h3', {}, 'Textes'),
   h('div', { class: 'deux' }, field('Titre de l’accueil', { name: 'title', value: setting('title'), maxLength: 40 }), field('Phrase sous le titre', { name: 'soustitre', value: setting('soustitre'), maxLength: 40 })),
   field('Nom du salon général', { name: 'salon', value: setting('salon'), maxLength: 40 }),
-  field('Annonce affichée sur l’accueil', { name: 'annonce', rows: 2, maxLength: 300, value: setting('annonce'), placeholder: 'Repas dimanche chez Mamie à midi' }, 'Laissez vide pour ne rien afficher.'),
+  champSmileys(field('Annonce affichée sur l’accueil', { name: 'annonce', rows: 2, maxLength: 300, value: setting('annonce'), placeholder: 'Repas dimanche chez Mamie à midi' }, 'Laissez vide pour ne rien afficher.', 'annonce')),
+  caseNotifier(),
   h('h3', {}, 'Couleur des boutons'), swatch('accent', ACCENTS, 1, 'ambre'),
   h('h3', {}, 'Couleur du fond'), swatch('fond', FONDS, 2, 'gris'),
   h('div', { class: 'deux' }, h('label', {}, 'Police d’écriture', select('police', POLICES, 'moderne')), h('label', {}, 'Taille du texte', select('taille', TAILLES, 'normale'))),
-  h('h3', {}, 'Logo du salon général'),
-  h('div', { class: 'options symboles' }, SYMBOLES.map((s) => option('radio', 'symbole', s, s === setting('symbole'), s))),
-  h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Utiliser une image'), file,
-    h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, 'Retirer l’image')),
+  h('h3', {}, 'Au milieu du salon général'),
+  preview,
+  h('div', { class: 'rang' }, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, ico('crayon'), 'Choisir une image'), file,
+    h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show('cocon'); } }, 'Retirer mon image')),
   h('h3', {}, 'Démarrage'),
   h('div', { class: 'options' }, option('checkbox', 'demarrage', 'oui', setting('demarrage'), 'Ouvrir le logiciel quand l’ordinateur s’allume')),
   h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
@@ -1714,6 +1917,13 @@ async function squareLogo(file, max = 55000) {
 /* ---------- Démarrage ---------- */
 // Fenêtre réduite : les animations s'arrêtent, pour ne pas fatiguer l'ordinateur.
 window.bureau.asleep?.((asleep) => document.body.classList.toggle('endormi', asleep));
+// Une nouvelle version est téléchargée : elle s'installe au redémarrage du logiciel.
+window.bureau.update?.((version) => {
+  document.getElementById('bandeau-maj')?.remove();
+  document.getElementById('app').before(h('div', { id: 'bandeau-maj', role: 'status' },
+    h('strong', {}, 'Nouvelle version'), h('span', {}, `Cocoon ${version} est prêt. Le redémarrage prend quelques secondes.`),
+    h('button', { type: 'button', class: 'bouton', onclick: () => window.bureau.install() }, 'Redémarrer maintenant')));
+});
 db.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && S) setTimeout(leave, 0); });
 let retry = null, starting = false;
 function waitForServer() {
