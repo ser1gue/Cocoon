@@ -85,9 +85,23 @@ form { display: grid; gap: 16px; }
 .entete-accueil::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 34px; background: var(--accent); opacity: .75; pointer-events: none;
   -webkit-mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 90" preserveAspectRatio="none"><path d="M0 58 C180 10 330 82 520 52 S700 20 800 50 S1010 92 1170 48 S1440 14 1600 46" fill="none" stroke="black" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>') center / 100% 100% no-repeat;
   mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 90" preserveAspectRatio="none"><path d="M0 58 C180 10 330 82 520 52 S700 20 800 50 S1010 92 1170 48 S1440 14 1600 46" fill="none" stroke="black" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>') center / 100% 100% no-repeat; }
-.bonjour { font-size: 19px; line-height: 1.35; }
-.bonjour strong { display: block; font-size: 21px; overflow-wrap: anywhere; }
-.bonjour .date-jour { display: block; color: var(--doux); }
+.bonjour { font-size: 19px; line-height: 1.35; justify-self: start; min-width: 0; max-width: 100%; }
+.salut strong { display: block; font-size: 21px; overflow-wrap: anywhere; }
+.salut .date-jour { display: block; color: var(--doux); }
+.ma-ville { font-size: 15px; }
+/* La météo : une couleur par temps */
+.bonjour.meteo { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border: 2px solid var(--ciel-trait); border-radius: 18px; background: var(--ciel-fond); color: #f4f4f5; }
+.bonjour.meteo .date-jour { color: #fff; opacity: .85; }
+.temps { display: flex; flex-direction: column; align-items: center; font-size: 13px; font-weight: 700; line-height: 1.25; max-width: 110px; }
+.temps strong { font-size: 23px; font-weight: 800; white-space: nowrap; }
+.temps span:not(.cache) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ciel { width: 40px; height: 40px; }
+.meteo.soleil { --ciel-fond: #4a3a14; --ciel-trait: #ffc24b; }
+.meteo.nuages { --ciel-fond: #343b49; --ciel-trait: #c3cbd9; }
+.meteo.pluie { --ciel-fond: #173a5e; --ciel-trait: #6fb6ff; }
+.meteo.orage { --ciel-fond: #35275c; --ciel-trait: #c3a6ff; }
+.meteo.neige { --ciel-fond: #2c4a5c; --ciel-trait: #eaf7ff; }
+.meteo.brouillard { --ciel-fond: #333b39; --ciel-trait: #a9b4b0; }
 .marque { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .marque > div { min-width: 0; }
 .marque .cocon { width: 56px; height: 74px; flex: none; background: var(--accent); -webkit-mask: url(cocon.svg) center / contain no-repeat; mask: url(cocon.svg) center / contain no-repeat; }
@@ -133,13 +147,18 @@ form { display: grid; gap: 16px; }
 .famille.nombreuse .cote { display: grid; grid-template-columns: repeat(2, auto); justify-content: center; align-content: center; gap: 20px; }
 .famille.nombreuse .membre { width: clamp(110px, min(12vw, 24vh), 180px); }
 @media (max-height: 640px) { .salon { gap: 8px; padding: 14px 16px; } .salon .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 34px; } .salon .apercu { display: none; } }
+/* Entre les deux : le logo du salon se fait petit pour laisser place aux trois messages. */
+@media (min-height: 641px) and (max-height: 800px) { .salon { gap: 8px; padding: 16px; } .salon .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 34px; } }
 .annonce { margin: 0 28px; padding: 12px 18px; border-radius: 12px; border: 2px solid var(--accent); text-align: center; font-weight: 700; font-size: 19px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 120px; overflow: auto; flex: none; }
 .salon { display: flex; flex-direction: column; align-items: stretch; gap: 12px; text-align: center; background: var(--carte); border: 2px solid var(--accent); border-radius: 24px; padding: 24px 20px; min-width: 0; }
 .logo { align-self: center; width: 96px; height: 96px; flex: none; border-radius: 24px; object-fit: cover; display: grid; place-items: center; font-size: 56px; line-height: 1; background: var(--survol); }
 .salon h2 { font-size: 26px; overflow-wrap: anywhere; }
 .salon .compte { color: var(--doux); font-weight: 700; }
 .salon .compte.neuf { align-self: center; background: var(--accent); color: var(--sur-accent); font-weight: 800; font-size: 19px; padding: 6px 16px; border-radius: 22px; }
-.salon .apercu { color: var(--doux); font-size: 16px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.salon .apercu { display: grid; gap: 5px; font-size: 16px; text-align: left; min-width: 0; }
+.salon .dit { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #d5d6dc; }
+.salon .dit b { color: var(--accent); }
+.salon .dit.neuf { font-weight: 800; color: #fff; }
 .salon .bouton { white-space: normal; }
 .vocal-salon.actif { box-shadow: 0 0 0 4px var(--vert); }
 .qui-parle:empty { display: none; }
@@ -186,7 +205,8 @@ form { display: grid; gap: 16px; }
 .msg .corps .trace { vertical-align: -4px; margin-right: 8px; }
 .msg .corps.efface { background: none; border: 1px solid var(--trait); color: var(--doux); font-style: italic; font-size: 18px; }
 .msg .entete { display: flex; gap: 8px; align-items: baseline; font-size: 15px; }
-.msg .entete button { font-weight: 800; color: var(--doux); }
+.msg .entete button { font-weight: 800; color: var(--accent); font-size: 19px; }
+.msg .entete button:disabled { opacity: 1; }
 .msg .entete button:hover { text-decoration: underline; }
 .msg .suppr { opacity: 0; font-size: 15px; align-self: center; }
 .msg:hover .suppr, .msg .suppr:focus-visible { opacity: 1; }
@@ -260,6 +280,19 @@ select { display: block; width: 100%; margin-top: 5px; min-height: 46px; padding
 .reponse-a[hidden] { display: none; }
 .reponse-a .texte { flex: 1; min-width: 0; padding-left: 10px; border-left: 4px solid var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg.repere .corps { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+/* Robot Cocon */
+.tete-robot { background: var(--accent); -webkit-mask: url(cocon.svg) center / contain no-repeat; mask: url(cocon.svg) center / contain no-repeat; }
+.msg.robot .corps { border: 2px solid var(--accent); }
+.msg .corps .completer { display: flex; margin-top: 10px; font-size: 18px; }
+
+/* Inscriptions */
+.attente h2, .attente p { text-align: center; }
+.attente .lien { justify-self: center; text-align: center; }
+.a-valider { margin-bottom: 4px; }
+.demande { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--trait); }
+.demande strong { font-size: 19px; }
+.demande p { overflow-wrap: anywhere; }
 
 /* Profil, aide, administration */
 .contenu { padding: 24px; }

@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 contextBridge.exposeInMainWorld('bureau', {
   config: ipcRenderer.sendSync('config'),
-  unread: (n, quiet) => ipcRenderer.send('unread', n, quiet),
+  unread: (n, quiet, dot) => ipcRenderer.send('unread', n, quiet, dot),
   focus: () => ipcRenderer.send('focus'),
   startup: (wanted) => ipcRenderer.send('startup', wanted),
   zoom: (factor) => webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, Number(factor) || 1))),

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -39,7 +39,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1180, height: 760, minWidth: 860, minHeight: 560,
     title: 'Cocon', backgroundColor: '#232427', show: false,
-    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+    webPreferences: { preload: path.join(ROOT, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, backgroundThrottling: false },
   });
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
@@ -63,7 +63,9 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
     const origin = new URL(SERVER).origin;
     const csp = [
       "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:", "media-src data: blob:",
-      `connect-src ${origin} ${origin.replace(/^http/, 'ws')}`, "base-uri 'none'", "form-action 'none'",
+      // Les trois derniers servent à la météo (voir meteo.js).
+      `connect-src ${origin} ${origin.replace(/^http/, 'ws')} https://geo.api.gouv.fr https://api.open-meteo.com https://geocoding-api.open-meteo.com`,
+      "base-uri 'none'", "form-action 'none'",
     ].join('; ');
     protocol.handle('app', async (req) => {
       const file = path.normalize(path.join(ROOT, decodeURIComponent(new URL(req.url).pathname)));
@@ -79,9 +81,14 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
         || (permission === 'media' && details.mediaTypes?.length > 0 && details.mediaTypes.every((t) => t === 'audio'))));
 
     ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion() }; });
-    ipcMain.on('unread', (_e, count, quiet) => {
-      app.setBadgeCount(Number(count) || 0);
-      if (win && !win.isFocused() && process.platform === 'win32') win.flashFrame(count > 0 && !quiet);
+    // Pastille sur l'icône : chiffre du Dock sur Mac, petite image rouge sur Windows.
+    ipcMain.on('unread', (_e, count, quiet, dot) => {
+      const n = Number(count) || 0;
+      app.setBadgeCount(n);
+      if (!win || process.platform !== 'win32') return;
+      const image = n > 0 && typeof dot === 'string' && dot.startsWith('data:image/png;base64,') ? nativeImage.createFromDataURL(dot) : null;
+      win.setOverlayIcon(image, image ? `${n} à voir` : '');
+      if (!win.isFocused()) win.flashFrame(n > 0 && !quiet);
     });
     ipcMain.on('startup', (_e, wanted) => setStartup(Boolean(wanted)));
     ipcMain.on('focus', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });

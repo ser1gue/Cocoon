@@ -1,7 +1,7 @@
 {
   "name": "logiciel-familial",
   "productName": "Cocon",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Cocon, le logiciel de la famille",
   "author": "Famille",
   "private": true,

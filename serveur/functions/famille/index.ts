@@ -39,6 +39,17 @@ async function register(b: Record<string, unknown>) {
   if (password.length < 8 || password.length > 72) throw new Refus("Le mot de passe doit faire au moins 8 caractères.");
   if ([...pseudo].length < 2 || [...pseudo].length > 24) throw new Refus("Le pseudo doit faire entre 2 et 24 caractères.");
 
+  const fullName = text(b.full_name).trim().slice(0, 80);
+  const phone = text(b.phone).trim();
+  const city = text(b.city).trim();
+  const postcode = text(b.postcode).trim();
+  // Les versions d'avant la 1.8 n'envoient pas de téléphone : le message leur dit quoi faire.
+  if (phone.replace(/\D/g, "").length < 6 || phone.length > 40) {
+    throw new Refus("Un numéro de téléphone est obligatoire. Si aucune case ne le demande, installez la dernière version de Cocon.");
+  }
+  if (city.length > 80) throw new Refus("Le nom de la ville est trop long.");
+  if (postcode.length > 10) throw new Refus("Le code postal est trop long.");
+
   const check = await rpc("srv_check_code", { code: text(b.code) });
   if (check === "busy") throw new Refus("Trop d'essais avec un mauvais code. Réessayez dans 15 minutes.");
   if (check !== "ok") throw new Refus("Ce code familial n'est pas le bon.");
@@ -53,7 +64,10 @@ async function register(b: Record<string, unknown>) {
     throw new Error(JSON.stringify(user));
   }
   try {
-    await rpc("srv_enroll", { uid: user.id, new_pseudo: pseudo });
+    await rpc("srv_enroll", {
+      uid: user.id, new_pseudo: pseudo, new_full_name: fullName, new_phone: phone,
+      new_email: email.slice(0, 120), new_city: city, new_postcode: postcode,
+    });
   } catch (e) {
     await call(`/auth/v1/admin/users/${user.id}`, "DELETE");
     if (/profiles_pseudo_key/.test(String(e))) throw new Refus("Ce pseudo est déjà pris.");

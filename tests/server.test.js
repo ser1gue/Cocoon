@@ -4,18 +4,21 @@ const { createClient } = require('@supabase/supabase-js');
 const URL_ = process.env.SERVEUR || 'http://127.0.0.1:54321', KEY = process.env.CLE || 'LOCAL', CODE = process.env.CODE || 'TEST-CODE-2026';
 const make = () => createClient(URL_, KEY, { auth: { persistSession: false } });
 const fn = async (c, body) => (await c.functions.invoke('famille', { body })).data;
-async function join(pseudo) {
+// Le tout premier compte est l'administrateur : c'est lui qui accepte les suivants.
+let boss = null;
+async function join(pseudo, { accept = true, ...more } = {}) {
   const email = `${pseudo.toLowerCase()}@example.com`, c = make();
-  assert.deepEqual(await fn(c, { action: 'register', code: CODE, email, password: 'motdepasse1', pseudo }), { ok: true });
+  assert.deepEqual(await fn(c, { action: 'register', code: CODE, email, password: 'motdepasse1', pseudo, phone: '06 12 34 56 78', full_name: `${pseudo} Test`, ...more }), { ok: true });
   const { data, error } = await c.auth.signInWithPassword({ email, password: 'motdepasse1' }); assert.ifError(error);
+  if (!boss) boss = c; else if (accept) assert.ifError((await boss.rpc('admin_approve', { member: data.user.id })).error);
   return Object.assign(c, { id: data.user.id, email });
 }
 test('confidentialité et droits', async () => {
   const anon = make();
   const a = await join('Admin'), b = await join('Bruno'), c = await join('Chloe');
   // Inscriptions refusées
-  for (const [x, re] of [[{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
-    assert.match((await fn(anon, { action: 'register', ...x })).error, re);
+  for (const [x, re] of [[{ code: CODE, email: 'v@x.fr', password: 'motdepasse1', pseudo: 'Vieux' }, /téléphone est obligatoire/], [{ code: 'faux', email: 'x@x.fr', password: 'motdepasse1', pseudo: 'Xx' }, /code/], [{ code: CODE, email: 'y@x.fr', password: 'motdepasse1', pseudo: 'BRUNO' }, /pseudo/], [{ code: CODE, email: b.email, password: 'motdepasse1', pseudo: 'Autre' }, /existe/], [{ code: CODE, email: 'z@x.fr', password: 'court', pseudo: 'Zz' }, /mot de passe/]])
+    assert.match((await fn(anon, { action: 'register', ...(x.pseudo === 'Vieux' ? {} : { phone: '0612345678' }), ...x })).error, re);
   // Un compte créé sans le code (inscription directe) ne voit rien
   const s = make(); const su = await s.auth.signUp({ email: 'intrus@example.com', password: 'motdepasse1' });
   for (const cl of [anon, s]) for (const t of ['profiles', 'messages', 'conversations', 'conversation_members']) { const r = await cl.from(t).select('*'); assert.ok(r.error || r.data.length === 0, t); }
@@ -232,4 +235,47 @@ test('répondre à un message : même conversation seulement', async () => {
   const second = (await k.rpc('send_voice', { cid: dm, data, ms: 1000 })).data;
   assert.ok((await k.rpc('set_reply', { mid: second, parent: elsewhere })).error);
   assert.ok((await k.from('messages').update({ reply_to: null }).eq('id', voice)).error);
+});
+
+test('validation des inscriptions, dernière connexion et robot', async () => {
+  const chef = make();
+  assert.ifError((await chef.auth.signInWithPassword({ email: 'admin@example.com', password: 'motdepasse1' })).error);
+  const vera = await join('Gaston'), nino = await join('Hugo', { accept: false, city: 'Brest', postcode: '29200' });
+  const general = (await vera.from('conversations').select('id').eq('kind', 'general').single()).data.id;
+  assert.ifError((await vera.from('messages').insert({ conversation_id: general, body: 'entre nous' })).error);
+  // En attente : ni membres, ni messages, ni rien à écrire
+  assert.equal((await nino.rpc('my_access')).data, 'pending');
+  for (const t of ['profiles', 'messages', 'conversations', 'conversation_members', 'app_settings', 'polls', 'last_seen']) {
+    const x = await nino.from(t).select('*'); assert.ok(x.error || x.data.length === 0, t);
+  }
+  assert.deepEqual((await nino.rpc('my_conversations')).data, []);
+  assert.ok((await nino.rpc('open_direct', { other: vera.id })).error);
+  assert.ok((await nino.rpc('create_group', { group_name: 'x', members: [vera.id] })).error);
+  assert.ok((await nino.from('messages').insert({ conversation_id: general, body: 'coucou' })).error);
+  assert.ok((await nino.rpc('vote', { poll: 1, pick: 0 })).error);
+  assert.ok((await nino.rpc('admin_approve', { member: nino.id })).error);
+  assert.ok((await nino.from('profiles').update({ approved: true }).eq('id', nino.id)).error);
+  await nino.rpc('seen'); assert.equal((await chef.from('last_seen').select('*').eq('user_id', nino.id)).data.length, 0);
+  // Les membres ne le voient pas et ne peuvent pas lui écrire ; l'administrateur le voit avec ses coordonnées
+  assert.equal((await vera.from('profiles').select('*').eq('id', nino.id)).data.length, 0);
+  assert.ok((await vera.rpc('open_direct', { other: nino.id })).error);
+  assert.ok((await vera.rpc('admin_approve', { member: nino.id })).error);
+  const card = (await chef.from('profiles').select('*').eq('id', nino.id).single()).data;
+  assert.deepEqual([card.approved, card.phone, card.contact_email, card.full_name, card.city, card.postcode], [false, '06 12 34 56 78', 'hugo@example.com', 'Hugo Test', 'Brest', '29200']);
+  assert.ifError((await chef.rpc('admin_approve', { member: nino.id })).error);
+  assert.equal((await nino.rpc('my_access')).data, 'ok');
+  assert.ok((await nino.from('messages').select('body').eq('conversation_id', general)).data.some((m) => m.body === 'entre nous'));
+  // Dernière connexion : écrite par soi seulement, lue par la famille
+  assert.ifError((await nino.rpc('seen')).error);
+  assert.equal((await vera.from('last_seen').select('*').eq('user_id', nino.id)).data.length, 1);
+  assert.ok((await vera.from('last_seen').insert({ user_id: vera.id })).error);
+  assert.ok((await vera.from('last_seen').update({ at: new Date().toISOString() }).eq('user_id', nino.id)).error);
+  assert.ok((await make().rpc('seen')).error);
+  // Refus : le compte disparaît
+  const omar = await join('Iris', { accept: false });
+  assert.deepEqual(await fn(chef, { action: 'remove_member', member: omar.id }), { ok: true });
+  assert.equal((await omar.rpc('my_access')).data, 'none');
+  // Personne ne peut se faire passer pour le robot
+  assert.ok((await vera.from('messages').insert({ conversation_id: general, body: 'faux', robot: true })).error);
+  assert.ok((await vera.rpc('robot_message')).error);
 });

@@ -46,6 +46,8 @@ const freshState = (me) => ({
   msgs: new Map(), drafts: new Map(), replies: new Map(), live: false, online: true, known: new Map(), channel: null, timer: null,
   mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
+  cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(),
+  recent: [], weather: null, weatherFor: '', weatherAt: 0,
 });
 
 /* ---------- Petits outils ---------- */
@@ -173,17 +175,36 @@ function statusOf(id) {
   if (!S.presenceReady) return 'unknown';
   return S.presence.get(id) || 'offline';
 }
-function status(id, label = true) {
+const clockTime = (d) => `${d.getHours()} h ${String(d.getMinutes()).padStart(2, '0')}`;
+function daysAgo(d) {
+  const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.round((midnight(new Date()) - midnight(d)) / 86400000);
+}
+// « short » tient sous une photo ; la version longue va sur la fiche.
+function lastSeen(at, short) {
+  const d = new Date(at), ago = daysAgo(d);
+  if (ago > 6) { const day = d.toLocaleDateString('fr-FR', { day: 'numeric', month: short ? 'short' : 'long' }); return short ? `Le ${day}` : `Le ${day}`; }
+  const weekday = d.toLocaleDateString('fr-FR', { weekday: 'long' });
+  const day = ago <= 0 ? (short ? '' : "Aujourd'hui") : ago === 1 ? 'Hier' : weekday[0].toUpperCase() + weekday.slice(1);
+  if (!day) return `À ${clockTime(d)}`;
+  return short ? `${day}, ${clockTime(d)}` : `${day} à ${clockTime(d)}`;
+}
+// Hors ligne, on dit depuis quand, si on le sait.
+function statusText(id) {
   const s = statusOf(id);
-  return h('span', { class: `statut ${s}`, 'data-statut': id, title: label ? '' : STATUS[s] }, h('i', { 'aria-hidden': 'true' }), h('span', { class: label ? '' : 'cache' }, STATUS[s]));
+  return s === 'offline' && S.seen.has(id) ? lastSeen(S.seen.get(id), true) : STATUS[s];
+}
+function status(id, label = true) {
+  const s = statusOf(id), text = statusText(id);
+  return h('span', { class: `statut ${s}`, 'data-statut': id, title: label ? '' : text }, h('i', { 'aria-hidden': 'true' }), h('span', { class: label ? '' : 'cache' }, text));
 }
 function refreshStatuses() {
   if (!S) return;
   for (const el of document.querySelectorAll('[data-statut]')) {
-    const s = statusOf(el.dataset.statut);
+    const s = statusOf(el.dataset.statut), text = statusText(el.dataset.statut);
     el.className = `statut ${s}`;
-    if (el.title) el.title = STATUS[s];
-    el.lastChild.textContent = STATUS[s];
+    if (el.title) el.title = text;
+    el.lastChild.textContent = text;
   }
   paintSalon();
 }
@@ -215,6 +236,8 @@ async function listenPresence() {
     if (S !== state) return;
     state.presence = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.some((x) => x.status === 'dnd') ? 'dnd' : 'online']));
     refreshStatuses();
+    // Quelqu'un vient de partir : on va chercher son heure de départ.
+    syncSeen(true).then((changed) => { if (changed && S === state) refreshStatuses(); }).catch(() => {});
   });
   channel.subscribe((s) => {
     if (S !== state || state.presenceChannel !== channel) return;
@@ -252,7 +275,8 @@ function setMood(mood) {
   S.mood = mood;
   localStorage.setItem(`statut:${S.me}`, mood);
   closeDialog(); refreshStatuses(); announce();
-  setBadge(personalUnread(S.convs), mood === 'dnd');
+  S.beat = 0; syncSeen().catch(() => {});
+  paintBadge();
 }
 function moodDialog() {
   const choice = (mood, text) => h('button', { class: `choix-statut ${S.mood === mood ? 'actif' : ''}`, 'aria-pressed': String(S.mood === mood), onclick: () => setMood(mood) },
@@ -269,7 +293,9 @@ function field(label, props, hint) {
   const input = h(props.rows ? 'textarea' : 'input', props);
   return h('label', { class: props.large ? 'large' : '' }, label, input, hint && h('span', { class: 'doux petit' }, hint));
 }
+let pendingTimer = null;
 function showWelcome(mode = 'login') {
+  clearInterval(pendingTimer);
   const err = h('p', { class: 'erreur', role: 'alert' });
   const signup = mode === 'signup';
   const submit = h('button', { class: 'bouton', type: 'submit' }, signup ? 'Créer mon compte' : 'Me connecter');
@@ -280,12 +306,11 @@ function showWelcome(mode = 'login') {
       run(submit, async () => {
         if (signup) {
           if (f.password !== f.again) throw problem('Les deux mots de passe ne sont pas identiques.');
-          try { await server({ action: 'register', code: f.code, pseudo: f.pseudo, email: f.email, password: f.password }); }
+          try { await server({ action: 'register', code: f.code, pseudo: f.pseudo, email: f.email, password: f.password, full_name: f.full_name, phone: f.phone, city: f.city, postcode: f.postcode }); }
           catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
         }
         const { data, error } = await db.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (error) throw error;
-        if (signup) await ask(db.from('profiles').update({ full_name: f.full_name.trim() }).eq('id', data.session.user.id));
         await enter(data.session, signup);
       }, err);
     },
@@ -294,7 +319,10 @@ function showWelcome(mode = 'login') {
   signup && field('Code familial', { name: 'code', required: true, autocomplete: 'off' }, "La personne qui vous a envoyé le logiciel vous l'a donné."),
   signup && field('Prénom et nom', { name: 'full_name', required: true, maxLength: 80, autocomplete: 'name' }, "Affichés sur l'accueil, sous votre photo."),
   signup && field('Pseudo', { name: 'pseudo', required: true, minLength: 2, maxLength: 24 }, 'Vous pourrez le changer plus tard.'),
-  field('E-mail', { name: 'email', type: 'email', required: true, autocomplete: 'email' }, signup && 'Sert seulement à vous connecter. La famille ne le voit pas.'),
+  field('E-mail', { name: 'email', type: 'email', required: true, autocomplete: 'email' }, signup && 'Pour vous connecter. La famille le voit dans « Urgence ».'),
+  signup && field('Téléphone', { name: 'phone', type: 'tel', required: true, maxLength: 40, autocomplete: 'tel' }, 'La famille le voit dans « Urgence ».'),
+  signup && h('div', { class: 'deux' }, field('Ville (facultatif)', { name: 'city', maxLength: 80, autocomplete: 'address-level2' }), field('Code postal (facultatif)', { name: 'postcode', maxLength: 10, autocomplete: 'postal-code' })),
+  signup && h('p', { class: 'doux petit' }, 'La ville sert à la météo de chez vous et s’affiche sur votre fiche.'),
   field('Mot de passe', { name: 'password', type: 'password', required: true, minLength: signup ? 8 : 1, maxLength: 72 }, signup && '8 caractères minimum.'),
   signup && field('Mot de passe, une deuxième fois', { name: 'again', type: 'password', required: true }),
   err, submit,
@@ -304,8 +332,37 @@ function showWelcome(mode = 'login') {
   form.querySelector('input').focus();
 }
 
+// Inscription pas encore acceptée : rien d'autre ne s'affiche.
+function showPending(session) {
+  clearInterval(pendingTimer);
+  const err = h('p', { class: 'erreur', role: 'alert' });
+  let checking = false;
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const access = await rpc('my_access');
+      if (access === 'ok') { clearInterval(pendingTimer); await enter(session, true); }
+      else if (access === 'none') { await db.auth.signOut({ scope: 'local' }); showWelcome(); toast("Votre inscription n'a pas été acceptée."); }
+      else err.textContent = '';
+    } catch (e) { err.textContent = explain(e); } finally { checking = false; }
+  };
+  $app.replaceChildren(h('main', { class: 'connexion attente' }, h('div', {}, h('h1', {}, 'Cocon'),
+    h('h2', {}, 'Votre inscription est envoyée'),
+    h('p', {}, 'L’administrateur de la famille doit l’accepter. Ensuite seulement vous verrez les membres et les discussions.'),
+    h('p', { class: 'doux' }, 'Vous pouvez laisser cette fenêtre ouverte : elle s’actualise toute seule.'),
+    err,
+    h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, check) }, 'Vérifier maintenant'),
+    h('button', { class: 'lien', onclick: async () => { clearInterval(pendingTimer); await db.auth.signOut({ scope: 'local' }); showWelcome(); } }, 'Me déconnecter'))));
+  pendingTimer = setInterval(check, 8000);
+}
+
 /* ---------- Entrée, sortie, synchronisation ---------- */
 async function enter(session, isNew) {
+  const access = await rpc('my_access');
+  if (access === 'pending') return showPending(session);
+  if (access !== 'ok') { await db.auth.signOut({ scope: 'local' }); throw problem("Ce compte n'a plus accès au logiciel."); }
+  clearInterval(pendingTimer);
   const state = freshState(session.user.id);
   S = state;
   try {
@@ -315,6 +372,8 @@ async function enter(session, isNew) {
     S.admin = await rpc('am_admin');
     await syncConversations(true);
     await syncPolls();
+    await syncSeen(true);
+    await syncRecent();
   } catch (e) { S = null; throw e; }
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
   if (isNew) S.view = 'profile';
@@ -323,6 +382,9 @@ async function enter(session, isNew) {
   listenPresence();
   listenRing();
   schedule();
+  alertPending();
+  await alertPolls().catch(() => {});
+  syncWeather();
 }
 function leave() {
   if (S) {
@@ -330,7 +392,7 @@ function leave() {
     hangUp(); stopRinging(); cancelRecording(); stopVoice();
     for (const channel of [S.channel, S.presenceChannel, S.ringChannel, S.watcher]) if (channel) db.removeChannel(channel);
   }
-  S = null; setBadge(0); applySettings(); if ($dialog.open) closeDialog();
+  S = null; setBadge(0, false, null); applySettings(); if ($dialog.open) closeDialog();
   showWelcome();
 }
 function listen() {
@@ -376,10 +438,19 @@ async function sync() {
     // Après les messages : la carte du fil se met à jour avant le bandeau de l'accueil.
     const polls = await syncPolls();
     if (S !== state) return;
+    const recent = await syncRecent();
+    if (S !== state) return;
+    if (await syncSeen() && S === state) refreshStatuses();
+    if (S !== state) return;
+    alertPending();
+    await alertPolls();
+    if (S !== state) return;
+    syncWeather();
     paintToday();
+    if (people && $dialog.open && $dialog.querySelector('.inscriptions')) pendingDialog();
     if (polls && $dialog.open && $dialog.querySelector('.sondages-encours')) pollsDialog();
     if (looks && S.view !== 'chat' && S.view !== 'admin') renderPage();
-    if (people || convs || looks || polls) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
+    if (people || convs || looks || polls || (recent && S.view === 'home')) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
   } finally {
@@ -391,17 +462,107 @@ async function syncPeople() {
   const state = S;
   const stamps = await ask(db.from('profiles').select('id, updated_at'));
   if (S !== state) return false;
-  const stale = stamps.filter((p) => S.people.get(p.id)?.updated_at !== p.updated_at).map((p) => p.id);
+  const stale = stamps.filter((p) => S.cache.get(p.id)?.updated_at !== p.updated_at).map((p) => p.id);
   const ids = new Set(stamps.map((p) => p.id));
   let changed = stale.length > 0;
-  for (const id of S.people.keys()) if (!ids.has(id)) { S.people.delete(id); changed = true; }
+  for (const id of S.cache.keys()) if (!ids.has(id)) { S.cache.delete(id); changed = true; }
   if (stale.length) {
     const rows = await ask(db.from('profiles').select('*').in('id', stale));
     if (S !== state) return false;
-    for (const p of rows) S.people.set(p.id, p);
+    for (const p of rows) S.cache.set(p.id, p);
+  }
+  if (changed) {
+    // Seul l'administrateur reçoit les comptes en attente : ils restent à part de la famille.
+    const all = [...S.cache.values()];
+    S.people = new Map(all.filter((p) => p.approved).map((p) => [p.id, p]));
+    S.pending = all.filter((p) => !p.approved).sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
   return changed;
 }
+// Annonce ma présence (sauf en invisible) et lit l'heure de départ des autres.
+async function syncSeen(force) {
+  const state = S;
+  if (!state) return false;
+  if (S.mood !== 'invisible' && Date.now() - S.beat > 40000) { S.beat = Date.now(); await rpc('seen'); }
+  if (S !== state || (!force && Date.now() - S.seenAt < 40000)) return false;
+  S.seenAt = Date.now();
+  const rows = await ask(db.from('last_seen').select('user_id, at'));
+  if (S !== state) return false;
+  const next = new Map(rows.map((x) => [x.user_id, x.at]));
+  const changed = rows.some((x) => S.seen.get(x.user_id) !== x.at);
+  S.seen = next;
+  return changed;
+}
+// Les trois derniers messages du salon général, pour l'accueil.
+async function syncRecent() {
+  const state = S, cid = generalId();
+  if (!cid) return false;
+  const rows = (await ask(db.from('messages').select('id, author_id, body, deleted_at, audio_ms, image_w, robot').eq('conversation_id', cid).order('id', { ascending: false }).limit(3))).reverse();
+  if (S !== state) return false;
+  const changed = JSON.stringify(rows) !== JSON.stringify(S.recent);
+  S.recent = rows;
+  return changed;
+}
+// La météo est relue toutes les demi-heures, ou dès que la ville change. Sans Internet, elle disparaît.
+async function syncWeather() {
+  const state = S, me = state && person(state.me);
+  if (!me) return;
+  const key = `${me.city}|${me.postcode}`;
+  if (key === state.weatherFor && Date.now() - state.weatherAt < 30 * 60000) return;
+  if (key !== state.weatherFor) state.weather = null;
+  state.weatherFor = key; state.weatherAt = Date.now();
+  let weather = null;
+  if (me.city || me.postcode) {
+    try { const place = await findPlace(me.city, me.postcode); if (place) weather = await readWeather(place); } catch { state.weatherAt = Date.now() - 25 * 60000; }
+  }
+  if (S !== state || state.weatherFor !== key) return;
+  const changed = JSON.stringify(weather) !== JSON.stringify(state.weather);
+  state.weather = weather;
+  if (changed && S.view === 'home') renderPage();
+}
+
+/* ---------- Alertes : sons, notifications et pastille ---------- */
+function paintBadge() {
+  if (!S) return;
+  const count = personalUnread(S.convs) + (S.admin ? S.pending.length : 0) + S.newPolls.size;
+  setBadge(count, S.mood === 'dnd', count ? badgeImage(count) : null);
+}
+function announceAlert(title, body, tag, sound, open) {
+  if (S.mood === 'dnd') return;
+  sound();
+  // La notification est muette : c'est le son de Cocon qu'on entend.
+  const n = new Notification(title, { body, tag, silent: true });
+  n.onclick = () => { focusWindow(); if (S) open(); };
+}
+function alertPending() {
+  if (S.admin) {
+    for (const p of S.pending) {
+      if (S.alerted.has(p.id)) continue;
+      S.alerted.add(p.id);
+      announceAlert('Nouvelle inscription à valider', fullName(p), p.id, soundMessage, pendingDialog);
+    }
+  }
+  paintBadge();
+}
+// Un nouveau sondage sonne chez tout le monde, sauf chez la personne qui l'a lancé.
+async function alertPolls() {
+  const state = S, key = `sondage-signale:${S.me}`;
+  const told = Number(localStorage.getItem(key)) || 0;
+  const fresh = S.open.filter((id) => id > told && !S.polls.get(id)?.voted);
+  if (S.open.length) localStorage.setItem(key, String(Math.max(told, ...S.open)));
+  if (fresh.length) {
+    const rows = await ask(db.from('messages').select('poll_id, author_id').in('poll_id', fresh));
+    if (S !== state) return;
+    for (const { poll_id: id, author_id: author } of rows) {
+      if (author === S.me) continue;
+      S.newPolls.add(id);
+      announceAlert('Nouveau sondage', S.polls.get(id)?.question || '', `sondage-${id}`, soundPoll, pollsDialog);
+    }
+  }
+  for (const id of S.newPolls) if (!S.open.includes(id) || S.polls.get(id)?.voted) S.newPolls.delete(id);
+  paintBadge();
+}
+
 async function syncSettings() {
   const state = S;
   const { updated_at: stamp } = await ask(db.from('app_settings').select('updated_at').single());
@@ -426,26 +587,25 @@ async function syncConversations(first) {
     S.known.set(c.id, c.unread);
   }
   S.convs = rows;
-  setBadge(personalUnread(rows), S.mood === 'dnd');
+  paintBadge();
   return before !== JSON.stringify(rows);
 }
 // Ni le salon général ni les groupes ne déclenchent de notification : seulement un message personnel.
 const personalUnread = (convs) => convs.reduce((n, c) => n + (c.kind === 'direct' ? c.unread : 0), 0);
 function notify(c) {
   if (c.kind !== 'direct' || S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
-  const who = nameOf(c.last_author);
-  const n = new Notification(`Message de ${who}`, { body: c.last_body, tag: c.id });
-  n.onclick = () => { focusWindow(); if (S) openConversation(c.id); };
+  announceAlert(`Message de ${nameOf(c.last_author)}`, c.last_body, c.id, soundMessage, () => openConversation(c.id));
 }
 window.addEventListener('focus', () => { if (S?.view === 'chat' && S.current) { markRead(S.current); } });
 window.addEventListener('online', () => { if (S) sync(); });
 async function markRead(cid) {
   const c = S.convs.find((x) => x.id === cid);
   if (!c || !document.hasFocus()) return;
+  if (c.kind === 'general' && S.newPolls.size) { S.newPolls.clear(); paintBadge(); }
   try { await rpc('mark_read', { cid }); } catch { return; }
   if (!S) return;
   const now = S.convs.find((x) => x.id === cid);
-  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); setBadge(personalUnread(S.convs), S.mood === 'dnd'); refresh(); }
+  if (now?.unread) { now.unread = 0; S.known.set(cid, 0); paintBadge(); refresh(); }
 }
 
 /* ---------- Cadre général : pas de barre, un bouton « Menu » et un retour vers l'accueil ---------- */
@@ -491,7 +651,7 @@ function renderList() {
   if (!list) return;
   const row = (c) => {
     const preview = c.last_deleted ? 'Message supprimé' : c.last_body
-      ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : `${nameOf(c.last_author)} : `) + c.last_body : 'Aucun message';
+      ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : c.kind === 'general' && !c.last_author && S.recent.at(-1)?.robot ? 'Robot Cocon : ' : `${nameOf(c.last_author)} : `) + c.last_body : 'Aucun message';
     const other = c.kind === 'direct' && c.member_ids.find((id) => id !== S.me);
     return h('button', { class: 'ligne', onclick: () => openConversation(c.id) },
       convIcon(c), h('span', { class: 'texte' }, h('span', { class: 'nom' }, other && status(other, false), convName(c)), h('span', { class: 'apercu' }, preview)),
@@ -799,7 +959,7 @@ function openConversation(id) {
 async function loadMessages(cid, older) {
   const state = S;
   const box = S.msgs.get(cid) || { list: [], end: false, loaded: false };
-  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions, poll_id, quoted:reply_to(id, author_id, body, deleted_at, audio_ms, image_w)').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
+  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions, poll_id, robot, quoted:reply_to(id, author_id, body, deleted_at, audio_ms, image_w, robot)').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
   if (older) q = q.lt('id', box.list[0].id);
   const rows = (await ask(q)).reverse();
   if (S !== state) return;
@@ -885,15 +1045,15 @@ function renderThread(older) {
   for (const m of box.list) {
     const newDay = !last || new Date(last.created_at).toDateString() !== new Date(m.created_at).toDateString();
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
-    const start = newDay || last.author_id !== m.author_id || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
+    const start = newDay || last.author_id !== m.author_id || last.robot !== m.robot || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
     const mine = m.author_id === S.me;
-    const content = m.deleted_at ? 'Message supprimé' : m.poll_id ? pollCard(m.poll_id, m.body) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    const content = m.deleted_at ? 'Message supprimé' : m.robot ? robotContent(m) : m.poll_id ? pollCard(m.poll_id, m.body) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
     const quote = !m.deleted_at && m.quoted && h('button', { type: 'button', class: 'citation', title: 'Voir le message', onclick: () => showQuoted(m.quoted.id) },
-      h('strong', {}, authorName(m.quoted.author_id)), h('span', {}, excerpt(m.quoted)));
-    out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''}`, 'data-id': m.id },
-      start ? avatar(person(m.author_id)) : h('span', { class: 'vide-photo' }),
+      h('strong', {}, sender(m.quoted)), h('span', {}, excerpt(m.quoted)));
+    out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''} ${m.robot ? 'robot' : ''}`, 'data-id': m.id },
+      !start ? h('span', { class: 'vide-photo' }) : m.robot ? h('span', { class: 'avatar tete-robot', 'aria-hidden': 'true' }) : avatar(person(m.author_id)),
       h('div', { class: 'message' },
-        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, mine ? 'Vous' : nameOf(m.author_id)), h('time', { class: 'doux petit' }, hour(m.created_at))),
+        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, sender(m)), h('time', { class: 'doux petit' }, hour(m.created_at))),
         h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''} ${!m.deleted_at && m.poll_id ? 'sondage' : ''}`, title: hour(m.created_at) }, quote, content),
         !m.deleted_at && reactionRow(m)),
       !m.deleted_at && (mine || (S.admin && general)) ? h('button', {
@@ -1005,7 +1165,13 @@ function pollDialog() {
 }
 
 /* ---------- Répondre à un message ---------- */
-const authorName = (id) => (id === S.me ? 'Vous' : nameOf(id));
+const sender = (m) => (m.robot ? 'Robot Cocon' : m.author_id === S.me ? 'Vous' : nameOf(m.author_id));
+// Le robot propose de compléter la fiche à qui n'a pas encore donné sa ville.
+function robotContent(m) {
+  const me = person(S.me);
+  const missing = m.body.includes('compléter votre profil') && !(me.city && me.postcode);
+  return [m.body, missing && h('button', { type: 'button', class: 'bouton completer', onclick: () => go('profile') }, 'Compléter mon profil')].filter(Boolean);
+}
 const excerpt = (m) => (m.deleted_at ? 'Message supprimé' : m.audio_ms ? 'Message vocal' : m.image_w ? 'Photo' : m.body);
 function paintReply() {
   const bar = document.getElementById('reponse');
@@ -1013,7 +1179,7 @@ function paintReply() {
   const to = S.replies.get(S.current);
   bar.hidden = !to;
   if (!to) return bar.replaceChildren();
-  bar.replaceChildren(h('p', { class: 'texte' }, h('strong', {}, `Réponse à ${to.author_id === S.me ? 'vous-même' : nameOf(to.author_id)} : `), excerpt(to)),
+  bar.replaceChildren(h('p', { class: 'texte' }, h('strong', {}, `Réponse à ${to.author_id === S.me ? 'vous-même' : sender(to)} : `), excerpt(to)),
     h('button', { type: 'button', class: 'lien', onclick: () => clearReply(S.current) }, 'Annuler'));
 }
 function replyTo(m) {
@@ -1175,11 +1341,15 @@ const logo = () => (setting('logo') ? h('img', { class: 'logo', src: setting('lo
 const plural = (n) => (n > 1 ? `${n > 99 ? '99+' : n} nouveaux messages` : '1 nouveau message');
 function salonPanel() {
   const c = S.convs.find((x) => x.kind === 'general');
-  const preview = c.last_deleted ? 'Message supprimé' : c.last_body ? `${c.last_author === S.me ? 'Vous' : nameOf(c.last_author)} : ${c.last_body}` : 'Aucun message pour le moment';
+  // Les trois derniers messages ; ceux que je n'ai pas lus sont en gras.
+  let unread = c.unread;
+  const fresh = new Set([...S.recent].reverse().filter((m) => m.author_id !== S.me && !m.deleted_at && unread-- > 0).map((m) => m.id));
+  const preview = S.recent.length ? S.recent.map((m) => h('p', { class: `dit ${fresh.has(m.id) ? 'neuf' : ''}` }, h('b', {}, `${sender(m)} :`), ` ${excerpt(m)}`))
+    : h('p', { class: 'dit' }, 'Aucun message pour le moment');
   return h('section', { class: 'salon', 'aria-label': c.name },
     logo(), h('h2', {}, c.name),
     h('p', { class: `compte ${c.unread ? 'neuf' : ''}` }, c.unread ? plural(c.unread) : 'Aucun nouveau message'),
-    h('p', { class: 'apercu' }, preview),
+    h('div', { class: 'apercu' }, preview),
     h('button', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }, 'Ouvrir la discussion'),
     h('button', { class: 'bouton appeler vocal-salon', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
     h('p', { class: 'qui-parle doux petit' }));
@@ -1197,6 +1367,13 @@ function paintSalon() {
 }
 const today = () => new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 // Le logiciel reste souvent ouvert plusieurs jours : la date de l'accueil suit.
+function greeting() {
+  const me = person(S.me), w = S.weather;
+  return h('div', { class: `bonjour ${w ? `meteo ${w.kind}` : ''}` },
+    h('div', { class: 'salut' }, h('strong', {}, `Bonjour ${fullName(me)}`), h('span', { class: 'date-jour' }, today()),
+      !me.city && !me.postcode && h('button', { type: 'button', class: 'lien ma-ville', onclick: () => go('profile') }, 'Ajouter ma ville pour la météo')),
+    w && h('div', { class: 'temps', title: `${METEOS[w.kind]} à ${w.place}` }, weatherIcon(w.kind), h('strong', {}, `${w.temp} °C`), h('span', {}, w.place), h('span', { class: 'cache' }, METEOS[w.kind])));
+}
 function paintToday() {
   const el = document.querySelector('.entete-accueil .date-jour');
   if (el) el.textContent = today();
@@ -1219,7 +1396,7 @@ function homePage() {
   const repeated = notice.toLocaleLowerCase('fr') === setting('soustitre').toLocaleLowerCase('fr');
   return h('div', { class: 'accueil' },
     h('header', { class: 'entete-accueil' },
-      h('p', { class: 'bonjour' }, h('strong', {}, `Bonjour ${nameOf(S.me)}`), h('span', { class: 'date-jour' }, today())),
+      greeting(),
       h('div', { class: 'marque' }, h('span', { class: 'cocon', 'aria-hidden': 'true' }),
         h('div', {}, h('h1', {}, setting('title')), h('p', { class: 'soustitre' }, setting('soustitre')))),
       h('div', { class: 'commandes' },
@@ -1228,6 +1405,7 @@ function homePage() {
         h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
         h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu'))),
     notice && !repeated && h('p', { class: 'annonce' }, linkify(notice)),
+    pendingStrip(),
     pollStrip(),
     h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''}` },
       h('div', { class: 'cote' }, family.slice(0, half).map(card)), salonPanel(), h('div', { class: 'cote' }, family.slice(half).map(card)))));
@@ -1243,7 +1421,12 @@ function showPerson(id) {
     ['Téléphone', p.phone && out(`tel:${p.phone.replace(/[^\d+]/g, '')}`, p.phone)],
     ['E-mail', p.contact_email && out(`mailto:${encodeURIComponent(p.contact_email).replace('%40', '@')}`, p.contact_email)],
   ].filter(([, v]) => v);
+  const about = [
+    ['Dernière connexion', statusOf(p.id) === 'offline' && S.seen.has(p.id) && lastSeen(S.seen.get(p.id))],
+    ['Ville', `${p.postcode} ${p.city}`.trim()],
+  ].filter(([, v]) => v);
   openDialog(fullName(p), h('div', { class: 'rang' }, avatar(p, 'grand'), h('div', {}, status(p.id), p.full_name ? h('p', { class: 'doux' }, p.pseudo) : null)),
+    about.length ? list(about) : null,
     h('h3', {}, 'Réseaux sociaux'),
     social.length ? list(social) : h('p', { class: 'doux' }, id === S.me ? "Vous n'en avez pas encore ajouté." : `${p.pseudo} n'en a pas encore ajouté.`),
     birthday ? list([['Anniversaire', birthday]]) : null,
@@ -1251,6 +1434,28 @@ function showPerson(id) {
       : h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }, 'Écrire un message'),
     emergency.length ? h('div', { class: 'urgence' }, h('h3', {}, 'En cas d’urgence'), list(emergency)) : null,
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+}
+
+/* ---------- Inscriptions à valider (administrateur) ---------- */
+function pendingStrip() {
+  if (!S.admin || !S.pending.length) return null;
+  return h('button', { type: 'button', class: 'encours a-valider', onclick: pendingDialog },
+    h('span', { class: 'etiquette' }, 'À valider'),
+    h('strong', {}, S.pending.length > 1 ? `${S.pending.length} inscriptions attendent votre accord` : `${fullName(S.pending[0])} attend votre accord`),
+    h('span', { class: 'agir' }, 'Voir'));
+}
+function pendingRows() {
+  const answer = async (action) => { await action(); await sync(); if (S && S.view !== 'chat') renderPage(); };
+  return S.pending.map((p) => h('div', { class: 'demande' },
+    h('div', {}, h('strong', {}, fullName(p)), h('p', { class: 'doux petit' }, `Pseudo : ${p.pseudo}`), h('p', { class: 'doux petit' }, [p.contact_email, p.phone, `${p.postcode} ${p.city}`.trim()].filter(Boolean).join(' · '))),
+    h('div', { class: 'rang' },
+      h('button', { type: 'button', class: 'bouton accepter', onclick: (e) => run(e.currentTarget, () => answer(async () => { await rpc('admin_approve', { member: p.id }); toast(`${fullName(p)} fait maintenant partie de la famille`); })) }, 'Accepter'),
+      h('button', { type: 'button', class: 'bouton second refuser', onclick: () => confirmDialog(`Refuser ${fullName(p)} ?`, 'Ce compte sera effacé. Si cette personne ne fait pas partie de la famille, changez aussi le code familial.', 'Refuser', async () => { await server({ action: 'remove_member', member: p.id }); await sync(); if (S && S.view !== 'chat') renderPage(); closeDialog(); }) }, 'Refuser'))));
+}
+function pendingDialog() {
+  if (!S.pending.length) return closeDialog();
+  openDialog('Inscriptions à valider', h('div', { class: 'inscriptions' }, pendingRows()),
+    h('div', { class: 'fin' }, h('button', { type: 'button', class: 'bouton second', onclick: closeDialog }, 'Fermer')));
 }
 
 /* ---------- Mon profil ---------- */
@@ -1285,17 +1490,19 @@ function profilePage() {
     for (const [k] of networks()) { const v = f[`s_${k}`].trim(); if (v) socials[k] = v; else delete socials[k]; }
     await ask(db.from('profiles').update({
       pseudo, avatar: picture, full_name: f.full_name.trim(), phone: f.phone.trim(), contact_email: f.contact_email.trim(),
-      birthday: f.birthday || null, socials,
+      city: f.city.trim(), postcode: f.postcode.trim(), birthday: f.birthday || null, socials,
     }).eq('id', S.me));
-    await syncPeople(); toast('Profil enregistré');
+    await syncPeople(); toast('Profil enregistré'); syncWeather();
   }, err); } },
   h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, 'Choisir une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
   h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 })),
   h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' })),
-  h('div', {}, h('h3', {}, 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Laissez vide ce que vous ne voulez pas partager.')),
+  h('div', {}, h('h3', {}, 'Chez moi'), h('p', { class: 'doux petit' }, 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.')),
+  h('div', { class: 'deux' }, field('Ville', { name: 'city', value: p.city, maxLength: 80 }), field('Code postal', { name: 'postcode', value: p.postcode, maxLength: 10 })),
+  h('div', {}, h('h3', {}, 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Les deux sont obligatoires.')),
   h('div', { class: 'deux' },
-    field('Téléphone', { name: 'phone', value: p.phone, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, type: 'email', maxLength: 120 })),
+    field('Téléphone', { name: 'phone', value: p.phone, required: true, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, required: true, type: 'email', maxLength: 120 })),
   h('div', {}, h('h3', {}, 'Mes réseaux sociaux'), h('p', { class: 'doux petit' }, "Facultatif. Mettez un nom d'utilisateur ou un lien.")),
   h('div', { class: 'deux' }, networks().map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }))),
   err, h('div', {}, save));
@@ -1331,6 +1538,9 @@ function helpPage() {
       'Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.',
       'Quand un sondage est ouvert, «\u00a0Sondage en cours\u00a0» s’affiche en haut de l’accueil : cliquez dessus pour voter.',
       'Personne ne voit si vous avez lu un message.',
+      'Sous la photo d’une personne absente, on lit sa dernière connexion. En mode «\u00a0Invisible\u00a0», la vôtre n’est plus mise à jour.',
+      'Le Robot Cocon souhaite bon appétit à 11 h et à 18 h dans le salon général.',
+      'La météo en haut à gauche est celle de chez vous : indiquez votre ville et votre code postal dans «\u00a0Mon profil\u00a0».',
       'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
       'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',
       'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.',
@@ -1359,7 +1569,8 @@ function helpPage() {
       'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».',
       "«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.",
       'Le logiciel s’ouvre tout seul quand l’ordinateur s’allume.',
-      'Une notification s’affiche seulement pour un message privé, tant que le logiciel est ouvert, même réduit. Rien pour le salon général ni les groupes.'),
+      'Un son et une pastille rouge signalent un message privé ou un nouveau sondage (son plus fort), tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.',
+      'En mode «\u00a0Ne pas déranger\u00a0», aucun son.'),
     h('p', { class: 'doux petit' }, `Version ${config.version}`));
 }
 
@@ -1387,6 +1598,8 @@ function adminPage() {
     used.textContent = `${Math.round(s.octets / 1e6)} Mo utilisés sur 500 Mo gratuits, dont ${s.photos} photo(s) et ${s.vocaux} message(s) vocal(aux).`;
   }, err);
   return h('div', { class: 'contenu' },
+    h('section', { class: 'bloc' }, h('h3', {}, `Inscriptions à valider (${S.pending.length})`),
+      S.pending.length ? h('div', {}, pendingRows()) : h('p', { class: 'doux' }, 'Personne n’attend. Vous serez prévenu à la prochaine inscription.')),
     settingsForm(),
     h('section', { class: 'bloc' }, h('h3', {}, 'Place sur le serveur'), used),
     h('section', { class: 'bloc' }, h('p', { class: 'doux' }, 'Les autres membres ne voient pas cette page et ne savent pas qui la gère.'), h('h3', {}, 'Code familial'),
@@ -1397,6 +1610,7 @@ function adminPage() {
         ...(p.id === S.me ? [] : [h('button', { class: 'lien', onclick: () => reset(p) }, 'Mot de passe provisoire'), h('button', { class: 'lien danger', onclick: () => remove(p) }, 'Retirer')]))))),
     h('section', { class: 'bloc aide' }, h('h3', {}, 'Mode d’emploi'), h('ol', {},
       ["Inviter quelqu'un : envoyez-lui le lien de téléchargement et le code familial. La personne choisit elle-même son pseudo et son mot de passe.",
+        "Après son inscription, cliquez sur «\u00a0Accepter\u00a0» (bandeau «\u00a0À valider\u00a0» sur l'accueil). Avant cela, elle ne voit rien.",
         "Mot de passe oublié : cliquez sur «\u00a0Mot de passe provisoire\u00a0» à côté de son pseudo et transmettez-lui le résultat.",
         "Retirer quelqu'un : cliquez sur «\u00a0Retirer\u00a0», puis changez le code familial.",
         "Si le code circule en dehors de la famille : cliquez sur «\u00a0Changer le code\u00a0».",
