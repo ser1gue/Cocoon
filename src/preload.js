@@ -4,5 +4,6 @@ contextBridge.exposeInMainWorld('bureau', {
   unread: (n, quiet, dot) => ipcRenderer.send('unread', n, quiet, dot),
   focus: () => ipcRenderer.send('focus'),
   startup: (wanted) => ipcRenderer.send('startup', wanted),
+  asleep: (then) => ipcRenderer.on('endormi', (_e, value) => then(Boolean(value))),
   zoom: (factor) => webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, Number(factor) || 1))),
 });

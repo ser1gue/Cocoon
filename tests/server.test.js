@@ -279,3 +279,74 @@ test('validation des inscriptions, dernière connexion et robot', async () => {
   assert.ok((await vera.from('messages').insert({ conversation_id: general, body: 'faux', robot: true })).error);
   assert.ok((await vera.rpc('robot_message')).error);
 });
+
+test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
+  const admin = make();
+  assert.ifError((await admin.auth.signInWithPassword({ email: 'admin@example.com', password: 'motdepasse1' })).error);
+  const nina = await join('Noemie'), paul = await join('Pascal');
+  const general = (await nina.from('conversations').select('id').eq('kind', 'general').single()).data.id;
+  const sql = (q) => require('child_process').execFileSync('psql', [process.env.BASE || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-qXAt', '-v', 'ON_ERROR_STOP=1', '-c', q]).toString().trim();
+  const lines = async () => (await nina.from('messages').select('*').eq('conversation_id', general).order('id')).data;
+  // Les bots : réservés à l'administrateur
+  assert.equal((await nina.from('bots').select('*')).data?.length ?? 0, 0);
+  const good = { name: 'Chef', emoji: '🍲', message: 'À table !', times: ['12:00', '19:30'] };
+  assert.ok((await nina.rpc('admin_save_bot', { bot: good })).error);
+  assert.ok((await nina.rpc('admin_delete_bot', { bot_id: 1 })).error);
+  assert.ok((await nina.from('bots').insert({ name: 'Pirate', message: 'x' })).error);
+  for (const bad of [{ name: 'x' }, { message: ' ' }, { times: [] }, { times: ['25:00'] }, { times: ['12:02'] }]) assert.ok((await admin.rpc('admin_save_bot', { bot: { ...good, ...bad } })).error, JSON.stringify(bad));
+  const seeded = (await admin.from('bots').select('*').order('id')).data;
+  assert.deepEqual(seeded.slice(0, 2).map((b) => [b.name, b.times, b.on_poll, b.profile_reminder]), [['Robot Cocon', ['11:00', '18:00'], false, true], ['Robot Cocon', [], true, false]]);
+  const chef = (await admin.rpc('admin_save_bot', { bot: good })).data; assert.ok(chef);
+  // Ils parlent à l'heure prévue (heure de Paris), une seule fois
+  const before = (await lines()).length;
+  sql("select private.run_bots('2027-01-15 11:02:00 Europe/Paris')");
+  sql("select private.run_bots('2027-01-15 11:04:00 Europe/Paris')");
+  sql("select private.run_bots('2027-01-15 12:00:00 Europe/Paris')");
+  sql("select private.run_bots('2027-01-15 15:45:00 Europe/Paris')");
+  sql("select private.run_bots('2027-01-15 18:00:00 Europe/Paris')");
+  const said = (await lines()).slice(before);
+  assert.deepEqual(said.map((m) => [m.bot_name, m.bot_emoji, m.robot, m.author_id]), [['Robot Cocon', '', true, null], ['Chef', '🍲', true, null], ['Robot Cocon', '', true, null]]);
+  assert.ok(!said[0].body.includes('profil')); assert.ok(said[2].body.includes('compléter votre profil'));
+  // En pause, puis supprimé
+  assert.ifError((await admin.rpc('admin_save_bot', { bot: { ...good, id: chef, active: false } })).error);
+  sql("select private.run_bots('2027-01-16 12:00:00 Europe/Paris')"); assert.equal((await lines()).length, before + 3);
+  assert.ifError((await admin.rpc('admin_delete_bot', { bot_id: chef })).error);
+  assert.equal((await admin.from('bots').select('*').eq('id', chef)).data.length, 0);
+  // Un bot annonce le nouveau sondage
+  assert.ifError((await admin.rpc('create_poll', { question: 'Noël où ?', options: ['Brest', 'Lyon'] })).error);
+  const [poll, news] = (await lines()).slice(-2);
+  assert.ok(poll.poll_id); assert.equal(news.robot, true); assert.equal(news.author_id, null); assert.ok(news.body.endsWith(' « Noël où ? »'), news.body);
+  // Sondage : modifiable tant que personne n'a voté
+  assert.ok((await nina.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'x', new_options: ['a', 'b'] })).error);
+  assert.ifError((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Noël chez qui ?', new_options: ['Mamie', 'Nous', 'Ailleurs'] })).error);
+  assert.deepEqual((await nina.rpc('get_polls', { ids: [poll.poll_id] })).data[0].options, ['Mamie', 'Nous', 'Ailleurs']);
+  assert.ifError((await nina.rpc('vote', { poll: poll.poll_id, pick: 2 })).error);
+  assert.match((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Autre', new_options: ['a', 'b'] })).error.message, /déjà voté/);
+  // Messages : l'administrateur corrige, et c'est écrit
+  const mine = (await nina.from('messages').insert({ conversation_id: general, body: 'bonjor' }).select('id').single()).data.id;
+  assert.ok((await paul.rpc('admin_edit_message', { mid: mine, new_body: 'pirate' })).error);
+  assert.ok((await nina.rpc('admin_edit_message', { mid: mine, new_body: 'pirate' })).error);
+  assert.ok((await nina.from('messages').update({ body: 'x' }).eq('id', mine)).error);
+  assert.ok((await nina.from('messages').insert({ conversation_id: general, body: 'x', bot_name: 'Robot Cocon' })).error);
+  assert.ok((await nina.from('messages').insert({ conversation_id: general, body: 'x', edited_by_admin: true })).error);
+  const read = async () => (await nina.from('messages').select('body, edited_by_admin, author_id').eq('id', mine).single()).data;
+  assert.ifError((await admin.rpc('admin_edit_message', { mid: mine, new_body: 'bonjour' })).error);
+  assert.deepEqual(await read(), { body: "bonjour\n(modifié par l'administrateur)", edited_by_admin: true, author_id: nina.id });
+  assert.ifError((await admin.rpc('admin_edit_message', { mid: mine, new_body: "Bonjour !\n(modifié par l'administrateur)" })).error);
+  assert.equal((await read()).body, "Bonjour !\n(modifié par l'administrateur)");
+  // Jamais dans une conversation privée des autres, ni celle qu'il partage avec eux
+  const theirs = (await nina.rpc('open_direct', { other: paul.id })).data;
+  const hidden = (await nina.from('messages').insert({ conversation_id: theirs, body: 'privé' }).select('id').single()).data.id;
+  assert.ok((await admin.rpc('admin_edit_message', { mid: hidden, new_body: 'x' })).error);
+  const boss = (await admin.auth.getUser()).data.user.id;
+  const ours = (await nina.rpc('open_direct', { other: boss })).data;
+  const toBoss = (await nina.from('messages').insert({ conversation_id: ours, body: 'à toi' }).select('id').single()).data.id;
+  assert.ok((await admin.rpc('admin_edit_message', { mid: toBoss, new_body: 'x' })).error);
+  // Fiches : l'administrateur peut les corriger, les membres non
+  assert.ok((await paul.rpc('admin_update_profile', { member: nina.id, changes: { pseudo: 'Pirate' } })).error);
+  assert.ifError((await admin.rpc('admin_update_profile', { member: nina.id, changes: { pseudo: 'Ninette', city: 'Lyon', postcode: '69001' } })).error);
+  const card = (await paul.from('profiles').select('pseudo, city, postcode, full_name').eq('id', nina.id).single()).data;
+  assert.deepEqual(card, { pseudo: 'Ninette', city: 'Lyon', postcode: '69001', full_name: 'Noemie Test' });
+  assert.ok((await admin.rpc('admin_update_profile', { member: nina.id, changes: { avatar: 'https://x/y.png' } })).error);
+  for (const f of ['admin_save_bot', 'admin_delete_bot', 'admin_edit_message', 'admin_update_profile', 'admin_edit_poll']) assert.equal(sql(`select has_function_privilege('anon', oid, 'execute') from pg_proc where proname = '${f}'`), 'f', f);
+});

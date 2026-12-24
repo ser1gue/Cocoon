@@ -88,6 +88,7 @@ form { display: grid; gap: 16px; }
 .bonjour { font-size: 19px; line-height: 1.35; justify-self: start; min-width: 0; max-width: 100%; }
 .salut strong { display: block; font-size: 21px; overflow-wrap: anywhere; }
 .salut .date-jour { display: block; color: var(--doux); }
+.salut .heure-jour { display: block; font-size: 23px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .ma-ville { font-size: 15px; }
 /* La météo : une couleur par temps */
 .bonjour.meteo { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border: 2px solid var(--ciel-trait); border-radius: 18px; background: var(--ciel-fond); color: #f4f4f5; }
@@ -95,13 +96,51 @@ form { display: grid; gap: 16px; }
 .temps { display: flex; flex-direction: column; align-items: center; font-size: 13px; font-weight: 700; line-height: 1.25; max-width: 110px; }
 .temps strong { font-size: 23px; font-weight: 800; white-space: nowrap; }
 .temps span:not(.cache) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ciel { width: 40px; height: 40px; }
+.ciel { width: 40px; height: 40px; overflow: visible; }
 .meteo.soleil { --ciel-fond: #4a3a14; --ciel-trait: #ffc24b; }
 .meteo.nuages { --ciel-fond: #343b49; --ciel-trait: #c3cbd9; }
 .meteo.pluie { --ciel-fond: #173a5e; --ciel-trait: #6fb6ff; }
 .meteo.orage { --ciel-fond: #35275c; --ciel-trait: #c3a6ff; }
 .meteo.neige { --ciel-fond: #2c4a5c; --ciel-trait: #eaf7ff; }
 .meteo.brouillard { --ciel-fond: #333b39; --ciel-trait: #a9b4b0; }
+/* La météo bouge : la pluie tombe, le soleil rayonne, la neige descend… */
+.bonjour.meteo { position: relative; }
+.bonjour.meteo .salut, .bonjour.meteo .temps { position: relative; z-index: 1; text-shadow: 0 1px 3px #000a; }
+.scene { position: absolute; inset: 0; overflow: hidden; border-radius: 16px; pointer-events: none; }
+.scene i { position: absolute; display: block; animation-iteration-count: infinite; animation-timing-function: linear; }
+.scene .goutte { top: -16px; width: 2px; height: 14px; border-radius: 2px; background: linear-gradient(transparent, #9fd0ff); opacity: .75; animation-name: tombe; }
+.scene .flocon { top: -10px; border-radius: 50%; background: #fff; opacity: .85; animation-name: neige; }
+.scene .soleil-halo { right: -30px; top: -50px; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(closest-side, #ffd257aa, #ffd25700); animation-name: respire; animation-timing-function: ease-in-out; }
+.scene .soleil-rayons { right: -85px; top: -105px; width: 260px; height: 260px; border-radius: 50%; background: repeating-conic-gradient(#ffd25755 0 9deg, #ffd25700 9deg 30deg);
+  -webkit-mask: radial-gradient(closest-side, #000 35%, transparent); mask: radial-gradient(closest-side, #000 35%, transparent); animation-name: tourne; }
+.scene .nuee { left: 0; width: 90px; height: 26px; border-radius: 20px; background: #dbe2ee; filter: blur(5px); animation-name: derive; }
+.scene .bande { left: -25%; width: 150%; height: 7px; border-radius: 7px; background: #cfdad6; opacity: .22; filter: blur(3px); animation-name: brume; animation-timing-function: ease-in-out; }
+.scene .flash { inset: 0; background: #e8dcff; opacity: 0; animation-name: eclair; }
+.ciel .ic-rayons { transform-box: view-box; transform-origin: 12px 12px; animation: tourne 10s linear infinite; }
+.ciel .ic-nuage { animation: flotte 4s ease-in-out infinite; }
+.ciel .ic-goutte { animation: goutte-icone .9s linear infinite; }
+.ciel .ic-goutte + .ic-goutte { animation-delay: -.3s; }
+.ciel .ic-goutte + .ic-goutte + .ic-goutte { animation-delay: -.6s; }
+.ciel .ic-flocon { animation: flocon-icone 2.4s ease-in-out infinite; }
+.ciel .ic-flocon + .ic-flocon { animation-delay: -.8s; }
+.ciel .ic-flocon + .ic-flocon + .ic-flocon { animation-delay: -1.6s; }
+.ciel .ic-eclair { animation: eclair-icone 2.5s linear infinite; }
+.ciel .ic-bande { animation: brume-icone 3s ease-in-out infinite; }
+.ciel .ic-bande:nth-of-type(even) { animation-direction: reverse; }
+@keyframes tombe { to { transform: translate(-14px, 170px); } }
+@keyframes neige { 30% { transform: translate(9px, 45px); } 70% { transform: translate(-7px, 105px); } 100% { transform: translate(3px, 165px); } }
+@keyframes tourne { to { transform: rotate(360deg); } }
+@keyframes respire { 0%, 100% { transform: scale(.85); opacity: .7; } 50% { transform: scale(1.15); opacity: 1; } }
+@keyframes derive { from { transform: translateX(-110px); } to { transform: translateX(440px); } }
+@keyframes brume { 0%, 100% { transform: translateX(-10%); } 50% { transform: translateX(10%); } }
+@keyframes eclair { 0%, 100%, 8%, 14% { opacity: 0; } 5%, 11% { opacity: .55; } }
+@keyframes flotte { 0%, 100% { transform: translateX(-1.2px); } 50% { transform: translateX(1.6px); } }
+@keyframes goutte-icone { from { transform: translate(.6px, -2px); opacity: 0; } 30% { opacity: 1; } to { transform: translate(-1px, 3px); opacity: 0; } }
+@keyframes flocon-icone { from { transform: translateY(-3px); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(2px); opacity: 0; } }
+@keyframes eclair-icone { 0%, 100%, 14% { opacity: 1; } 7%, 21% { opacity: .2; } }
+@keyframes brume-icone { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
+body.endormi .scene i, body.endormi .ciel * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .scene i, .ciel * { animation: none !important; } .scene .goutte, .scene .flocon { display: none; } }
 .marque { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .marque > div { min-width: 0; }
 .marque .cocon { width: 56px; height: 74px; flex: none; background: var(--accent); -webkit-mask: url(cocon.svg) center / contain no-repeat; mask: url(cocon.svg) center / contain no-repeat; }
@@ -117,7 +156,7 @@ form { display: grid; gap: 16px; }
 /* Fenêtre pas très large : « 3 messages » plutôt que « 3 nouveaux messages », pour tenir sur une ligne. */
 @media (max-width: 1399px) { .entete-accueil .lire .long { display: none; } }
 @media (max-width: 1100px) { .entete-accueil { grid-template-columns: auto minmax(0, 1fr); } .entete-accueil .bonjour { display: none; } .marque h1, .marque .soustitre { max-width: 300px; } }
-@media (max-height: 640px) { .entete-accueil { padding: 8px 24px 22px; } .entete-accueil::after { height: 22px; } .marque .cocon { width: 38px; height: 50px; } .marque h1 { font-size: 30px; } .marque .soustitre { font-size: 13px; } }
+@media (max-height: 640px) { .salut .heure-jour { font-size: 19px; } .entete-accueil { padding: 8px 24px 22px; } .entete-accueil::after { height: 22px; } .marque .cocon { width: 38px; height: 50px; } .marque h1 { font-size: 30px; } .marque .soustitre { font-size: 13px; } }
 
 /* Sondage en cours, sur l'accueil */
 .encours { flex: none; display: flex; align-items: center; gap: 16px; margin: 6px 28px 0; padding: 8px 10px 8px 18px; text-align: left; background: var(--carte); border: 2px solid var(--accent); border-radius: 14px; }
@@ -280,6 +319,45 @@ select { display: block; width: 100%; margin-top: 5px; min-height: 46px; padding
 .reponse-a[hidden] { display: none; }
 .reponse-a .texte { flex: 1; min-width: 0; padding-left: 10px; border-left: 4px solid var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg.repere .corps { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+/* Salon général : les photos de ceux qui sont là */
+.pile { flex: none; display: flex; align-items: center; }
+.pile-photo { display: block; border-radius: 8px; border: 3px solid var(--vert); background: var(--carte); }
+.pile-photo.dnd { border-color: var(--rouge); }
+.pile-photo + .pile-photo { margin-left: -12px; }
+.pile .avatar { display: grid; width: 40px; height: 54px; border-radius: 5px; }
+.pile-plus { margin-left: 6px; font-weight: 800; }
+.point-vert { flex: none; width: 10px; height: 10px; margin-right: -6px; border-radius: 50%; background: var(--vert); }
+
+/* Bots */
+.tete-bot { background: var(--survol); font-size: 26px; line-height: 1; }
+.bots { display: grid; gap: 12px; }
+.bot-carte { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 16px; padding: 14px 16px; background: var(--carte); border-radius: 14px; }
+.bot-carte .avatar { width: 48px; height: 64px; }
+.bot-carte .tete-bot { font-size: 30px; }
+.bot-carte strong { font-size: 19px; }
+.bot-carte .bot-dit { margin-top: 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bot-carte > .rang { grid-column: 2; }
+.bot-carte.pause .avatar, .bot-carte.pause .bot-dit { opacity: .55; }
+.heures { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.heures input { width: auto; }
+.tetes .avatar { width: 30px; height: 40px; font-size: 22px; }
+.choix-saisie { display: grid; gap: 10px; }
+.retouche { font-size: 13px; font-style: italic; color: var(--doux); }
+
+/* Mode édition : le crayon suit la souris */
+#bandeau-edition { flex: none; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 5px 16px; background: var(--accent); color: var(--sur-accent); font-size: 15px; }
+#bandeau-edition span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bandeau-edition strong { white-space: nowrap; }
+#bandeau-edition .bouton { min-height: 30px; padding: 3px 14px; background: var(--sur-accent); color: var(--accent); }
+body.edition [data-edit]:hover { outline: 2px dashed var(--accent); outline-offset: 3px; }
+#crayon { position: fixed; z-index: 6; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--sur-accent); border: 2px solid var(--sur-accent); box-shadow: 0 2px 8px #0008; }
+#crayon .trace { width: 18px; height: 18px; }
+.marque-image { flex: none; width: 66px; height: 66px; border-radius: 16px; object-fit: cover; }
+.porte-photo { display: block; flex: none; }
+.annonce.a-ajouter { opacity: .65; border: 2px dashed var(--contour); background: none; }
+.centre { justify-content: center; }
+form.edition-fiche .deux > label { min-width: 0; }
 
 /* Robot Cocon */
 .tete-robot { background: var(--accent); -webkit-mask: url(cocon.svg) center / contain no-repeat; mask: url(cocon.svg) center / contain no-repeat; }

@@ -45,6 +45,8 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('app://famille/')) { e.preventDefault(); openOutside(url); } });
   win.on('focus', () => win.flashFrame(false));
+  // Fenêtre réduite ou cachée : la page met ses animations en pause.
+  for (const [event, asleep] of [['minimize', true], ['hide', true], ['restore', false], ['show', false]]) win.on(event, () => win?.webContents.send('endormi', asleep));
   win.on('closed', () => { win = null; });
   win.loadURL('app://famille/index.html');
 }

@@ -6,6 +6,7 @@ const $app = document.getElementById('app');
 const $dialog = document.getElementById('dialog');
 const $toast = document.getElementById('toast');
 const PAGE = 50;
+const COLONNES = 'id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions, poll_id, robot, bot_name, bot_emoji, edited_by_admin, quoted:reply_to(id, author_id, body, deleted_at, audio_ms, image_w, robot, bot_name)';
 const RESEAUX = [
   ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['snapchat', 'Snapchat'],
   ['tiktok', 'TikTok'], ['x', 'X (Twitter)'], ['linkedin', 'LinkedIn'], ['discord', 'Discord'],
@@ -13,7 +14,7 @@ const RESEAUX = [
 const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🎉'];
 
 /* ---------- Réglages de l'administrateur ---------- */
-const DEFAUTS = { title: 'La famille', salon: 'Salon général', soustitre: 'Tchat familial', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
+const DEFAUTS = { title: 'La famille', salon: 'Le salon de la famille', soustitre: 'Tchat familial', annonce: '', accent: 'ambre', fond: 'gris', police: 'moderne', taille: 'normale', symbole: '🏠', logo: null, demarrage: true, reseaux: RESEAUX.map(([k]) => k) };
 const ACCENTS = { ambre: ['Ambre', '#ffc24b', '#2a1c00'], bleu: ['Bleu', '#7cc4ff', '#06213a'], vert: ['Vert', '#86e3a0', '#08260f'], rose: ['Rose', '#ff9ec4', '#3a0a20'], violet: ['Violet', '#c3a6ff', '#1e0e3f'], corail: ['Corail', '#ff9a7a', '#3a1206'] };
 // fond, cartes, survol, traits
 const FONDS = { gris: ['Gris', '#232427', '#303238', '#3b3e46', '#4a4d56'], nuit: ['Bleu nuit', '#161d2b', '#222c40', '#2e3a53', '#3f4d6b'], noir: ['Noir', '#0f0f10', '#1d1e20', '#2a2b2f', '#3b3d42'], foret: ['Vert forêt', '#17221c', '#223229', '#2e4237', '#40594b'], prune: ['Prune', '#241a26', '#342637', '#443249', '#5b4561'] };
@@ -25,7 +26,7 @@ const isPicture = (v) => typeof v === 'string' && /^data:image\/(jpeg|png|webp);
 const setting = (key) => {
   const v = S?.settings?.[key];
   if (key === 'reseaux') return Array.isArray(v) ? v : DEFAUTS.reseaux;
-  if (key === 'logo') return isPicture(v) ? v : null;
+  if (key === 'logo' || key === 'marque') return isPicture(v) ? v : null;
   if (key === 'demarrage') return v !== false;
   if (key === 'annonce') return typeof v === 'string' ? v.trim() : '';
   return typeof v === 'string' && v.trim() ? v.trim() : DEFAUTS[key];
@@ -47,7 +48,7 @@ const freshState = (me) => ({
   mood: readMood(me), presence: new Map(), presenceReady: false, presenceChannel: null, vocal: new Set(), watcher: null, retry: null,
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
   cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(),
-  recent: [], weather: null, weatherFor: '', weatherAt: 0,
+  recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
 });
 
 /* ---------- Petits outils ---------- */
@@ -70,6 +71,7 @@ function glyph(name) {
     retour: 'M15 5l-7 7 7 7',
     photo: 'M4 7h4l2-2h4l2 2h4v12H4ZM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z',
     micro: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3',
+    crayon: 'M4 20l4-1L19 8l-3-3L5 16ZM14 7l3 3',
     telephone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2',
     lecture: 'M8 5l11 7-11 7Z',
     pause: 'M8 5v14M16 5v14',
@@ -163,12 +165,10 @@ function confirmDialog(title, text, label, action, cancel = closeDialog) {
     h('button', { class: 'bouton', onclick: (e) => run(e.target, async () => { await action(); }, err) }, label)));
 }
 
-/* ---------- Statuts : en ligne, ne pas déranger, invisible, hors ligne ---------- */
-const STATUS = { online: 'En ligne', dnd: 'Ne pas déranger', invisible: 'Invisible', offline: 'Hors ligne', unknown: '' };
-function readMood(me) {
-  const saved = localStorage.getItem(`statut:${me}`);
-  return saved === 'dnd' || saved === 'invisible' ? saved : 'online';
-}
+/* ---------- Statuts : en ligne (logiciel ouvert, même réduit), ne pas déranger, hors ligne (logiciel fermé) ---------- */
+const STATUS = { online: 'En ligne', dnd: 'Ne pas déranger', offline: 'Hors ligne', unknown: '' };
+const libelle = (s) => (s === 'unknown' ? '' : mot(`statut.${s}`, STATUS[s]));
+const readMood = (me) => (localStorage.getItem(`statut:${me}`) === 'dnd' ? 'dnd' : 'online');
 // Pour soi : le statut choisi. Pour les autres : ce que leur logiciel annonce, sinon hors ligne.
 function statusOf(id) {
   if (id === S.me) return S.mood;
@@ -192,7 +192,7 @@ function lastSeen(at, short) {
 // Hors ligne, on dit depuis quand, si on le sait.
 function statusText(id) {
   const s = statusOf(id);
-  return s === 'offline' && S.seen.has(id) ? lastSeen(S.seen.get(id), true) : STATUS[s];
+  return s === 'offline' && S.seen.has(id) ? lastSeen(S.seen.get(id), true) : libelle(s);
 }
 function status(id, label = true) {
   const s = statusOf(id), text = statusText(id);
@@ -207,6 +207,8 @@ function refreshStatuses() {
     el.lastChild.textContent = text;
   }
   paintSalon();
+  // L'en-tête du salon général montre qui est là.
+  if (S.view === 'chat' && S.current === generalId()) renderHead();
 }
 // Le serveur coupe la liaison au-delà de 5 annonces de présence en 30 secondes (appels compris).
 const sent = [];
@@ -214,7 +216,6 @@ function presenceWait() {
   while (sent.length && Date.now() - sent[0] > 31000) sent.shift();
   return sent.length < 4 ? 0 : 31000 - (Date.now() - sent[0]);
 }
-// Un membre invisible écoute sans s'annoncer : personne ne peut savoir qu'il est là.
 async function announce() {
   const channel = S?.presenceChannel;
   if (!channel || !S.presenceReady) return;
@@ -224,7 +225,7 @@ async function announce() {
   const wait = presenceWait();
   if (wait) { S.retry = setTimeout(announce, wait); return; }
   S.announced = S.mood; sent.push(Date.now());
-  await (S.mood === 'invisible' ? channel.untrack() : channel.track({ status: S.mood }));
+  await channel.track({ status: S.mood });
 }
 async function listenPresence() {
   const state = S;
@@ -280,11 +281,11 @@ function setMood(mood) {
 }
 function moodDialog() {
   const choice = (mood, text) => h('button', { class: `choix-statut ${S.mood === mood ? 'actif' : ''}`, 'aria-pressed': String(S.mood === mood), onclick: () => setMood(mood) },
-    h('span', { class: `statut ${mood}` }, h('i', { 'aria-hidden': 'true' }), h('strong', {}, STATUS[mood])), h('span', { class: 'doux' }, text));
-  openDialog('Mon statut',
-    choice('online', 'La famille voit que vous êtes là.'),
+    h('span', { class: `statut ${mood}` }, h('i', { 'aria-hidden': 'true' }), h('strong', {}, libelle(mood))), h('span', { class: 'doux' }, text));
+  openDialog(mot('menu.statut', 'Mon statut'),
+    choice('online', 'La famille voit que vous êtes là, même logiciel réduit.'),
     choice('dnd', 'La famille voit que vous êtes occupé. Aucune notification.'),
-    choice('invisible', 'Vous paraissez hors ligne. Vous recevez quand même les messages.'),
+    h('p', { class: 'doux petit' }, '« Hors ligne » s’affiche tout seul quand le logiciel est fermé.'),
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
 }
 
@@ -392,7 +393,7 @@ function leave() {
     hangUp(); stopRinging(); cancelRecording(); stopVoice();
     for (const channel of [S.channel, S.presenceChannel, S.ringChannel, S.watcher]) if (channel) db.removeChannel(channel);
   }
-  S = null; setBadge(0, false, null); applySettings(); if ($dialog.open) closeDialog();
+  S = null; setBadge(0, false, null); applySettings(); paintEdition(); if ($dialog.open) closeDialog();
   showWelcome();
 }
 function listen() {
@@ -479,11 +480,11 @@ async function syncPeople() {
   }
   return changed;
 }
-// Annonce ma présence (sauf en invisible) et lit l'heure de départ des autres.
+// Note ma dernière connexion et lit celle des autres.
 async function syncSeen(force) {
   const state = S;
   if (!state) return false;
-  if (S.mood !== 'invisible' && Date.now() - S.beat > 40000) { S.beat = Date.now(); await rpc('seen'); }
+  if (Date.now() - S.beat > 40000) { S.beat = Date.now(); await rpc('seen'); }
   if (S !== state || (!force && Date.now() - S.seenAt < 40000)) return false;
   S.seenAt = Date.now();
   const rows = await ask(db.from('last_seen').select('user_id, at'));
@@ -497,7 +498,7 @@ async function syncSeen(force) {
 async function syncRecent() {
   const state = S, cid = generalId();
   if (!cid) return false;
-  const rows = (await ask(db.from('messages').select('id, author_id, body, deleted_at, audio_ms, image_w, robot').eq('conversation_id', cid).order('id', { ascending: false }).limit(3))).reverse();
+  const rows = (await ask(db.from('messages').select('id, author_id, body, deleted_at, audio_ms, image_w, robot, bot_name').eq('conversation_id', cid).order('id', { ascending: false }).limit(3))).reverse();
   if (S !== state) return false;
   const changed = JSON.stringify(rows) !== JSON.stringify(S.recent);
   S.recent = rows;
@@ -621,23 +622,27 @@ function go(view) {
   S.view = view; renderPage();
 }
 function menuButton() {
-  return h('button', { class: 'contour menu', onclick: menuDialog }, glyph('menu'), 'Menu', badge(unreadCount()));
+  return h('button', { class: 'contour menu', 'data-edit': 'texte:menu', onclick: menuDialog }, glyph('menu'), mot('menu', 'Menu'), badge(unreadCount()));
 }
 function menuDialog() {
   const entry = (view, ...content) => h('button', { class: `entree ${S.view === view ? 'actif' : ''}`, 'aria-current': S.view === view ? 'page' : null, onclick: () => { closeDialog(); go(view); } }, ...content);
-  openDialog('Menu', h('div', { class: 'menu-liste' },
-    entry('home', 'Accueil'),
-    entry('messages', 'Messages', badge(unreadCount())),
-    entry('profile', 'Mon profil'),
-    h('button', { class: 'entree', onclick: moodDialog }, 'Mon statut', status(S.me)),
-    entry('help', 'Aide'),
-    S.admin && entry('admin', 'Administration')),
+  const label = (key, def) => ecrit('span', `menu.${key}`, def);
+  openDialog(mot('menu', 'Menu'), h('div', { class: 'menu-liste' },
+    entry('home', label('accueil', 'Accueil')),
+    entry('messages', label('messages', 'Messages'), badge(unreadCount())),
+    entry('profile', label('profil', 'Mon profil')),
+    h('button', { class: 'entree', onclick: moodDialog }, label('statut', 'Mon statut'), status(S.me)),
+    entry('help', label('aide', 'Aide')),
+    S.admin && h('button', { class: `entree mode-edition ${S.edit ? 'actif' : ''}`, 'aria-pressed': String(S.edit), onclick: toggleEdition }, label('edition', 'Mode édition'), h('span', { class: 'doux petit' }, S.edit ? 'Activé' : '')),
+    S.admin && entry('bots', label('bot', 'Créer un bot')),
+    S.admin && entry('admin', label('admin', 'Administration'))),
   h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
 }
-const backButton = () => h('button', { class: 'contour retour', onclick: () => go('home') }, glyph('retour'), 'Accueil');
-const TITLES = { messages: 'Messages', profile: 'Mon profil', help: 'Aide', admin: 'Administration' };
+const backButton = () => h('button', { class: 'contour retour', 'data-edit': 'texte:menu.accueil', onclick: () => go('home') }, glyph('retour'), mot('menu.accueil', 'Accueil'));
+const TITLES = { messages: ['messages', 'Messages'], profile: ['profil', 'Mon profil'], help: ['aide', 'Aide'], admin: ['admin', 'Administration'], bots: ['bots', 'Mes bots'] };
 function renderTop() {
-  document.getElementById('top')?.replaceChildren(backButton(), h('h1', {}, TITLES[S.view]), menuButton());
+  const [key, def] = TITLES[S.view];
+  document.getElementById('top')?.replaceChildren(backButton(), ecrit('h1', `menu.${key}`, def), menuButton());
 }
 // Met à jour ce qui dépend des conversations et des fiches, selon l'écran affiché.
 function refresh() {
@@ -651,7 +656,7 @@ function renderList() {
   if (!list) return;
   const row = (c) => {
     const preview = c.last_deleted ? 'Message supprimé' : c.last_body
-      ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : c.kind === 'general' && !c.last_author && S.recent.at(-1)?.robot ? 'Robot Cocon : ' : `${nameOf(c.last_author)} : `) + c.last_body : 'Aucun message';
+      ? (c.last_author === S.me ? 'Vous : ' : c.kind === 'direct' ? '' : c.kind === 'general' && !c.last_author && S.recent.at(-1)?.robot ? `${sender(S.recent.at(-1))} : ` : `${nameOf(c.last_author)} : `) + sansMention(c.last_body) : 'Aucun message';
     const other = c.kind === 'direct' && c.member_ids.find((id) => id !== S.me);
     return h('button', { class: 'ligne', onclick: () => openConversation(c.id) },
       convIcon(c), h('span', { class: 'texte' }, h('span', { class: 'nom' }, other && status(other, false), convName(c)), h('span', { class: 'apercu' }, preview)),
@@ -661,10 +666,10 @@ function renderList() {
   const groups = of('group'), directs = of('direct');
   list.replaceChildren(
     ...of('general'),
-    h('div', { class: 'titre' }, h('h2', {}, 'Messages privés'), h('button', { class: 'contour', onclick: directDialog }, 'Écrire')),
-    ...(directs.length ? directs : [h('p', { class: 'doux' }, 'Aucune conversation privée')]),
-    h('div', { class: 'titre' }, h('h2', {}, 'Groupes'), h('button', { class: 'contour', onclick: groupDialog }, 'Créer')),
-    ...(groups.length ? groups : [h('p', { class: 'doux' }, 'Aucun groupe pour le moment')]));
+    h('div', { class: 'titre' }, ecrit('h2', 'liste.prives', 'Messages privés'), ecrit('button', 'liste.ecrire', 'Écrire', { class: 'contour', onclick: directDialog })),
+    ...(directs.length ? directs : [ecrit('p', 'liste.aucun-prive', 'Aucune conversation privée', { class: 'doux' })]),
+    h('div', { class: 'titre' }, ecrit('h2', 'liste.groupes', 'Groupes'), ecrit('button', 'liste.creer', 'Créer', { class: 'contour', onclick: groupDialog })),
+    ...(groups.length ? groups : [ecrit('p', 'liste.aucun-groupe', 'Aucun groupe pour le moment', { class: 'doux' })]));
 }
 function renderPage() {
   const page = document.getElementById('page');
@@ -681,7 +686,7 @@ function renderPage() {
     return renderChat(conversation);
   }
   const body = S.view === 'messages' ? h('div', { class: 'contenu liste', id: 'liste' })
-    : { profile: profilePage, help: helpPage, admin: adminPage }[S.view]();
+    : { profile: profilePage, help: helpPage, admin: adminPage, bots: botsPage }[S.view]();
   page.replaceChildren(h('header', { class: 'tete colonne', id: 'top' }), h('div', { id: 'banner' }), h('div', { class: 'defile' }, h('div', { class: 'colonne' }, body)));
   renderTop();
   if (S.view === 'messages') renderList();
@@ -959,7 +964,7 @@ function openConversation(id) {
 async function loadMessages(cid, older) {
   const state = S;
   const box = S.msgs.get(cid) || { list: [], end: false, loaded: false };
-  let q = db.from('messages').select('id, author_id, body, created_at, deleted_at, audio_ms, image_w, image_h, reactions, poll_id, robot, quoted:reply_to(id, author_id, body, deleted_at, audio_ms, image_w, robot)').eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
+  let q = db.from('messages').select(COLONNES).eq('conversation_id', cid).order('id', { ascending: false }).limit(PAGE);
   if (older) q = q.lt('id', box.list[0].id);
   const rows = (await ask(q)).reverse();
   if (S !== state) return;
@@ -981,25 +986,34 @@ async function loadMessages(cid, older) {
     if (box.list.at(-1)?.id !== newest) markRead(cid);
   }
 }
+// Salon général : les photos de ceux qui sont connectés, et leurs noms.
+function herePile(here) {
+  return h('span', { class: 'pile' }, here.slice(0, 4).map((p) => h('button', { type: 'button', class: `pile-photo ${statusOf(p.id)}`, title: nameOf(p.id), onclick: () => showPerson(p.id) }, avatar(p))),
+    here.length > 4 && h('span', { class: 'pile-plus' }, `+${here.length - 4}`));
+}
 function renderHead() {
   const c = S.convs.find((x) => x.id === S.current);
   const head = document.getElementById('head');
   if (!c || !head) return;
+  const general = c.kind === 'general';
   const other = c.kind === 'direct' && person(c.member_ids.find((id) => id !== S.me));
-  const sub = c.kind === 'general' ? 'Toute la famille lit ce salon' : c.kind === 'group' ? c.member_ids.map(nameOf).sort((a, b) => a.localeCompare(b, 'fr')).join(', ') : 'Vous seuls voyez ces messages dans le logiciel';
+  const here = general && S.presenceReady ? others().filter((p) => statusOf(p.id) !== 'offline') : [];
+  const names = here.map((p) => p.pseudo).join(', ');
+  const sub = general ? (!S.presenceReady ? 'Toute la famille lit ce salon' : here.length ? `${here.length} en ligne : ${names}` : 'Personne d’autre en ligne pour le moment')
+    : c.kind === 'group' ? c.member_ids.map(nameOf).sort((a, b) => a.localeCompare(b, 'fr')).join(', ') : 'Vous seuls voyez ces messages dans le logiciel';
   const link = other ? h('button', { class: 'lien', onclick: () => showPerson(other.id) }, 'Voir la fiche')
     : c.kind === 'group' ? h('button', { class: 'lien', onclick: () => manageGroup(c) }, 'Gérer le groupe') : null;
   const autres = S.convs.reduce((n, x) => n + (x.id === c.id ? 0 : x.unread), 0);
-  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', onclick: () => go('messages') }, 'Conversations', badge(autres))),
-    h('div', { class: 'qui' }, convIcon(c), h('div', {}, h('h2', {}, other ? fullName(other) : convName(c)),
-      h('p', { class: 'doux petit' }, other ? status(other.id) : h('span', { class: 'qui-lit', title: sub }, sub), link))),
-    h('button', { class: 'bouton appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : 'Appeler'));
+  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, mot('chat.conversations', 'Conversations'), badge(autres))),
+    h('div', { class: `qui ${general ? 'salon-general' : ''}` }, here.length ? herePile(here) : convIcon(c), h('div', {}, h('h2', general ? { 'data-edit': 'reglage:salon' } : {}, other ? fullName(other) : convName(c)),
+      h('p', { class: 'doux petit' }, other ? status(other.id) : [here.length > 0 && h('i', { class: 'point-vert', 'aria-hidden': 'true' }), h('span', { class: 'qui-lit', title: sub }, sub)], link))),
+    h('button', { class: 'bouton appeler', 'data-edit': 'texte:chat.appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : mot('chat.appeler', 'Appeler')));
 }
 function renderChat(page) {
   const cid = S.current;
-  const input = h('textarea', { rows: 1, maxLength: 4000, placeholder: 'Écrire un message', 'aria-label': 'Écrire un message', value: S.drafts.get(cid) || '' });
+  const input = h('textarea', { rows: 1, maxLength: 4000, placeholder: mot('chat.saisie', 'Écrire un message'), 'data-edit': 'texte:chat.saisie', 'aria-label': 'Écrire un message', value: S.drafts.get(cid) || '' });
   const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight + 2}px`; };
-  const send = h('button', { class: 'bouton', type: 'submit' }, 'Envoyer');
+  const send = ecrit('button', 'chat.envoyer', 'Envoyer', { class: 'bouton', type: 'submit' });
   const submit = () => {
     const body = input.value.trim();
     if (!body || send.disabled) return;
@@ -1017,9 +1031,9 @@ function renderChat(page) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') clearReply(cid);
   });
-  const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)) }, glyph('micro'), 'Vocal');
+  const vocal = h('button', { class: 'bouton second vocal-bouton', type: 'button', onclick: (e) => run(e.currentTarget, () => startRecording(cid, form)), 'data-edit': 'texte:chat.vocal' }, glyph('micro'), mot('chat.vocal', 'Vocal'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.value = ''; if (f) run(photo, () => offerPhoto(cid, f)); } });
-  const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click() }, glyph('photo'), 'Photo');
+  const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click(), 'data-edit': 'texte:chat.photo' }, glyph('photo'), mot('chat.photo', 'Photo'));
   const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, photo, vocal, send);
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
     h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
@@ -1045,16 +1059,19 @@ function renderThread(older) {
   for (const m of box.list) {
     const newDay = !last || new Date(last.created_at).toDateString() !== new Date(m.created_at).toDateString();
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
-    const start = newDay || last.author_id !== m.author_id || last.robot !== m.robot || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
+    const start = newDay || last.author_id !== m.author_id || last.robot !== m.robot || last.bot_name !== m.bot_name || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
     const mine = m.author_id === S.me;
-    const content = m.deleted_at ? 'Message supprimé' : m.robot ? robotContent(m) : m.poll_id ? pollCard(m.poll_id, m.body) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.body);
+    const content = m.deleted_at ? 'Message supprimé' : m.robot ? robotContent(m) : m.poll_id ? pollCard(m.poll_id, m.body) : m.image_w ? photoBubble(m) : m.audio_ms ? voiceBubble(m) : m.body === 'Appel vocal' ? [glyph('telephone'), 'Appel vocal'] : linkify(m.edited_by_admin ? sansMention(m.body) : m.body);
+    // Ce que le mode édition peut réécrire : ses messages, ceux des bots, et tout le salon général.
+    const editable = !m.deleted_at && !m.poll_id && !m.image_w && !m.audio_ms && m.body !== 'Appel vocal' && (mine || m.robot || general);
     const quote = !m.deleted_at && m.quoted && h('button', { type: 'button', class: 'citation', title: 'Voir le message', onclick: () => showQuoted(m.quoted.id) },
       h('strong', {}, sender(m.quoted)), h('span', {}, excerpt(m.quoted)));
     out.push(h('article', { class: `msg ${start ? 'debut' : ''} ${mine ? 'moi' : ''} ${m.robot ? 'robot' : ''}`, 'data-id': m.id },
-      !start ? h('span', { class: 'vide-photo' }) : m.robot ? h('span', { class: 'avatar tete-robot', 'aria-hidden': 'true' }) : avatar(person(m.author_id)),
+      !start ? h('span', { class: 'vide-photo' }) : m.robot ? teteBot(m.bot_emoji) : h('span', { class: 'porte-photo', 'data-edit': person(m.author_id) ? `photo:${m.author_id}` : null }, avatar(person(m.author_id))),
       h('div', { class: 'message' },
-        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), onclick: () => showPerson(m.author_id) }, sender(m)), h('time', { class: 'doux petit' }, hour(m.created_at))),
-        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''} ${!m.deleted_at && m.poll_id ? 'sondage' : ''}`, title: hour(m.created_at) }, quote, content),
+        start && h('div', { class: 'entete' }, h('button', { disabled: !person(m.author_id), 'data-edit': person(m.author_id) && !m.robot ? `fiche:${m.author_id}` : null, onclick: () => showPerson(m.author_id) }, sender(m)), h('time', { class: 'doux petit' }, hour(m.created_at))),
+        h('div', { class: `corps ${m.deleted_at ? 'efface' : ''} ${m.image_w ? 'image' : ''} ${!m.deleted_at && m.poll_id ? 'sondage' : ''}`, 'data-edit': editable ? `message:${m.id}` : null, title: hour(m.created_at) }, quote, content),
+        !m.deleted_at && m.edited_by_admin && h('p', { class: 'retouche' }, 'modifié par l’administrateur'),
         !m.deleted_at && reactionRow(m)),
       !m.deleted_at && (mine || (S.admin && general)) ? h('button', {
         class: 'lien suppr', onclick: () => confirmDialog('Supprimer ce message ?', 'Il disparaîtra pour tout le monde.', 'Supprimer', async () => { await rpc('delete_message', { mid: m.id }); if (player?.id === m.id) stopVoice(); closeDialog(); await sync(); }),
@@ -1113,7 +1130,7 @@ function pollCard(id, fallback, inWindow) {
   };
   const count = p.total > 1 ? `${p.total} votes` : p.total ? '1 vote' : 'Aucun vote pour le moment';
   const note = p.counts || p.closed ? count : p.voted ? `✓ Vous avez voté. ${count} : les pourcentages s’affichent à partir de 3 votes.` : `${count}. Les pourcentages s’affichent après votre vote.`;
-  return h('div', { class: 'sondage-carte' },
+  return h('div', { class: 'sondage-carte', 'data-edit': !p.closed && !p.total ? `sondage:${p.id}` : null },
     h('p', { class: 'doux petit' }, p.closed ? 'Sondage terminé' : p.voted ? 'Sondage' : 'Sondage : touchez votre choix'),
     h('h3', {}, p.question),
     p.options.map(choice),
@@ -1133,7 +1150,7 @@ function pollStrip() {
   const todo = polls.filter((p) => !p.voted).length;
   const many = polls.length > 1;
   return h('button', { type: 'button', class: 'encours', onclick: pollsDialog },
-    h('span', { class: 'etiquette' }, many ? 'Sondages en cours' : 'Sondage en cours'),
+    many ? ecrit('span', 'sondage.plusieurs', 'Sondages en cours', { class: 'etiquette' }) : ecrit('span', 'sondage.un', 'Sondage en cours', { class: 'etiquette' }),
     h('strong', {}, many ? `${polls.length} sondages${todo ? `, ${todo} sans votre vote` : ''}` : polls[0].question),
     h('span', { class: 'agir' }, todo ? 'Voter' : 'Voir'));
 }
@@ -1165,14 +1182,14 @@ function pollDialog() {
 }
 
 /* ---------- Répondre à un message ---------- */
-const sender = (m) => (m.robot ? 'Robot Cocon' : m.author_id === S.me ? 'Vous' : nameOf(m.author_id));
-// Le robot propose de compléter la fiche à qui n'a pas encore donné sa ville.
+const sender = (m) => (m.robot ? m.bot_name || 'Robot Cocon' : m.author_id === S.me ? 'Vous' : nameOf(m.author_id));
+// Un bot propose de compléter la fiche à qui n'a pas encore donné sa ville.
 function robotContent(m) {
   const me = person(S.me);
   const missing = m.body.includes('compléter votre profil') && !(me.city && me.postcode);
   return [m.body, missing && h('button', { type: 'button', class: 'bouton completer', onclick: () => go('profile') }, 'Compléter mon profil')].filter(Boolean);
 }
-const excerpt = (m) => (m.deleted_at ? 'Message supprimé' : m.audio_ms ? 'Message vocal' : m.image_w ? 'Photo' : m.body);
+const excerpt = (m) => (m.deleted_at ? 'Message supprimé' : m.audio_ms ? 'Message vocal' : m.image_w ? 'Photo' : sansMention(m.body));
 function paintReply() {
   const bar = document.getElementById('reponse');
   if (!bar) return;
@@ -1337,7 +1354,7 @@ function manageGroup(c) {
 // Conversation privée qui attend une réponse de ma part, avec cette personne.
 const unreadFrom = (id) => S.convs.find((c) => c.kind === 'direct' && c.unread > 0 && c.member_ids.includes(id));
 const generalId = () => S?.convs.find((c) => c.kind === 'general')?.id;
-const logo = () => (setting('logo') ? h('img', { class: 'logo', src: setting('logo'), alt: '' }) : h('span', { class: 'logo', 'aria-hidden': 'true' }, setting('symbole')));
+const logo = () => (setting('logo') ? h('img', { class: 'logo', src: setting('logo'), alt: '', 'data-edit': 'image:salon' }) : h('span', { class: 'logo', 'aria-hidden': 'true', 'data-edit': 'image:salon' }, setting('symbole')));
 const plural = (n) => (n > 1 ? `${n > 99 ? '99+' : n} nouveaux messages` : '1 nouveau message');
 function salonPanel() {
   const c = S.convs.find((x) => x.kind === 'general');
@@ -1347,11 +1364,11 @@ function salonPanel() {
   const preview = S.recent.length ? S.recent.map((m) => h('p', { class: `dit ${fresh.has(m.id) ? 'neuf' : ''}` }, h('b', {}, `${sender(m)} :`), ` ${excerpt(m)}`))
     : h('p', { class: 'dit' }, 'Aucun message pour le moment');
   return h('section', { class: 'salon', 'aria-label': c.name },
-    logo(), h('h2', {}, c.name),
-    h('p', { class: `compte ${c.unread ? 'neuf' : ''}` }, c.unread ? plural(c.unread) : 'Aucun nouveau message'),
+    logo(), h('h2', { 'data-edit': 'reglage:salon' }, c.name),
+    c.unread ? h('p', { class: 'compte neuf' }, plural(c.unread)) : ecrit('p', 'salon.aucun', 'Aucun nouveau message', { class: 'compte' }),
     h('div', { class: 'apercu' }, preview),
-    h('button', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }, 'Ouvrir la discussion'),
-    h('button', { class: 'bouton appeler vocal-salon', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
+    ecrit('button', 'salon.ouvrir', 'Ouvrir la discussion', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }),
+    h('button', { class: 'bouton appeler vocal-salon', 'data-edit': 'texte:salon.vocal', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
     h('p', { class: 'qui-parle doux petit' }));
 }
 // Tient à jour le bouton vocal du salon général sans redessiner l'accueil.
@@ -1361,7 +1378,7 @@ function paintSalon() {
   const inside = call?.cid === generalId();
   const there = [...S.vocal].filter((id) => id !== S.me);
   button.disabled = inside;
-  button.replaceChildren(glyph('micro'), inside ? 'Vous êtes dans le vocal' : there.length ? `Rejoindre le vocal (${there.length})` : 'Parler en vocal');
+  button.replaceChildren(glyph('micro'), inside ? 'Vous êtes dans le vocal' : there.length ? `Rejoindre le vocal (${there.length})` : mot('salon.vocal', 'Parler en vocal'));
   button.classList.toggle('actif', there.length > 0);
   document.querySelector('.qui-parle').textContent = there.length ? `En vocal : ${there.map(nameOf).join(', ')}` : '';
 }
@@ -1370,14 +1387,19 @@ const today = () => new Date().toLocaleDateString('fr-FR', { weekday: 'long', da
 function greeting() {
   const me = person(S.me), w = S.weather;
   return h('div', { class: `bonjour ${w ? `meteo ${w.kind}` : ''}` },
-    h('div', { class: 'salut' }, h('strong', {}, `Bonjour ${fullName(me)}`), h('span', { class: 'date-jour' }, today()),
-      !me.city && !me.postcode && h('button', { type: 'button', class: 'lien ma-ville', onclick: () => go('profile') }, 'Ajouter ma ville pour la météo')),
+    w && weatherScene(w.kind),
+    h('div', { class: 'salut' }, h('strong', {}, ecrit('span', 'bonjour', 'Bonjour'), ' ', h('span', { 'data-edit': `fiche:${S.me}` }, fullName(me))), h('span', { class: 'date-jour' }, today()), h('span', { class: 'heure-jour' }, hour(Date.now())),
+      !me.city && !me.postcode && ecrit('button', 'accueil.ma-ville', 'Ajouter ma ville pour la météo', { type: 'button', class: 'lien ma-ville', onclick: () => go('profile') })),
     w && h('div', { class: 'temps', title: `${METEOS[w.kind]} à ${w.place}` }, weatherIcon(w.kind), h('strong', {}, `${w.temp} °C`), h('span', {}, w.place), h('span', { class: 'cache' }, METEOS[w.kind])));
 }
 function paintToday() {
-  const el = document.querySelector('.entete-accueil .date-jour');
-  if (el) el.textContent = today();
+  for (const [name, text] of [['date-jour', today], ['heure-jour', () => hour(Date.now())]]) {
+    const el = document.querySelector(`.entete-accueil .${name}`);
+    if (el && el.textContent !== text()) el.textContent = text();
+  }
 }
+// L'heure de l'accueil avance toute seule.
+setInterval(() => { if (S) paintToday(); }, 5000);
 function homePage() {
   const waiting = S.convs.filter((c) => c.unread > 0);
   const total = unreadCount();
@@ -1385,8 +1407,8 @@ function homePage() {
   const card = (p) => {
     const conv = p.id !== S.me && unreadFrom(p.id);
     return h('button', { class: 'membre', onclick: () => (conv ? openConversation(conv.id) : showPerson(p.id)) },
-      h('span', { class: 'photo' }, avatar(p, 'portrait'), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
-      h('span', { class: 'plaque' }, h('strong', {}, fullName(p)), status(p.id)));
+      h('span', { class: 'photo', 'data-edit': `photo:${p.id}` }, avatar(p, 'portrait'), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
+      h('span', { class: 'plaque' }, h('strong', { 'data-edit': `fiche:${p.id}` }, fullName(p)), status(p.id)));
   };
   // Le salon général au milieu, la famille répartie de chaque côté.
   const family = [...S.people.values()].sort(byName);
@@ -1394,17 +1416,19 @@ function homePage() {
   // L'annonce qui répète la phrase sous le titre ne s'affiche pas deux fois.
   const notice = setting('annonce');
   const repeated = notice.toLocaleLowerCase('fr') === setting('soustitre').toLocaleLowerCase('fr');
+  const marque = setting('marque');
   return h('div', { class: 'accueil' },
     h('header', { class: 'entete-accueil' },
       greeting(),
-      h('div', { class: 'marque' }, h('span', { class: 'cocon', 'aria-hidden': 'true' }),
-        h('div', {}, h('h1', {}, setting('title')), h('p', { class: 'soustitre' }, setting('soustitre')))),
+      h('div', { class: 'marque' }, marque ? h('img', { class: 'marque-image', src: marque, alt: '', 'data-edit': 'image:marque' }) : h('span', { class: 'cocon', 'aria-hidden': 'true', 'data-edit': 'image:marque' }),
+        h('div', {}, h('h1', { 'data-edit': 'reglage:title' }, setting('title')), h('p', { class: 'soustitre', 'data-edit': 'reglage:soustitre' }, setting('soustitre')))),
       h('div', { class: 'commandes' },
         total > 0 && h('button', { class: 'bouton second lire', onclick: read },
           total > 1 ? [`${total > 99 ? '99+' : total} `, h('span', { class: 'long' }, 'nouveaux '), 'messages'] : ['1 ', h('span', { class: 'long' }, 'nouveau '), 'message']),
         h('button', { class: 'contour mon-statut', onclick: moodDialog, title: 'Changer mon statut' }, status(S.me)),
-        h('button', { class: 'bouton menu', onclick: menuDialog }, glyph('menu'), 'Menu'))),
-    notice && !repeated && h('p', { class: 'annonce' }, linkify(notice)),
+        h('button', { class: 'bouton menu', 'data-edit': 'texte:menu', onclick: menuDialog }, glyph('menu'), mot('menu', 'Menu')))),
+    notice && !repeated && h('p', { class: 'annonce', 'data-edit': 'reglage:annonce' }, linkify(notice)),
+    S.edit && (!notice || repeated) && h('p', { class: 'annonce a-ajouter', 'data-edit': 'reglage:annonce' }, 'Emplacement de l’annonce (vide pour le moment)'),
     pendingStrip(),
     pollStrip(),
     h('div', { class: 'grille' }, h('div', { class: `famille ${family.length > 4 ? 'nombreuse' : ''}` },
@@ -1425,15 +1449,16 @@ function showPerson(id) {
     ['Dernière connexion', statusOf(p.id) === 'offline' && S.seen.has(p.id) && lastSeen(S.seen.get(p.id))],
     ['Ville', `${p.postcode} ${p.city}`.trim()],
   ].filter(([, v]) => v);
-  openDialog(fullName(p), h('div', { class: 'rang' }, avatar(p, 'grand'), h('div', {}, status(p.id), p.full_name ? h('p', { class: 'doux' }, p.pseudo) : null)),
+  openDialog(fullName(p), h('div', { class: 'rang' }, h('span', { class: 'porte-photo', 'data-edit': `photo:${p.id}` }, avatar(p, 'grand')), h('div', {}, status(p.id), p.full_name ? h('p', { class: 'doux', 'data-edit': `fiche:${p.id}` }, p.pseudo) : null)),
     about.length ? list(about) : null,
-    h('h3', {}, 'Réseaux sociaux'),
+    ecrit('h3', 'fiche.reseaux', 'Réseaux sociaux'),
     social.length ? list(social) : h('p', { class: 'doux' }, id === S.me ? "Vous n'en avez pas encore ajouté." : `${p.pseudo} n'en a pas encore ajouté.`),
     birthday ? list([['Anniversaire', birthday]]) : null,
     id === S.me ? h('button', { class: 'bouton', onclick: () => { closeDialog(); go('profile'); } }, 'Modifier ma fiche')
-      : h('button', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }, 'Écrire un message'),
-    emergency.length ? h('div', { class: 'urgence' }, h('h3', {}, 'En cas d’urgence'), list(emergency)) : null,
+      : ecrit('button', 'fiche.ecrire', 'Écrire un message', { class: 'bouton', onclick: (e) => run(e.currentTarget, () => startDirect(id)) }),
+    emergency.length ? h('div', { class: 'urgence' }, ecrit('h3', 'urgence', 'En cas d’urgence'), list(emergency)) : null,
     h('div', { class: 'fin' }, h('button', { class: 'bouton second', onclick: closeDialog }, 'Fermer')));
+  $dialog.querySelector('h2').dataset.edit = `fiche:${p.id}`;
 }
 
 /* ---------- Inscriptions à valider (administrateur) ---------- */
@@ -1480,7 +1505,7 @@ function profilePage() {
   const preview = h('div', {}, avatar(p, 'grand'));
   const show = () => preview.replaceChildren(avatar({ ...p, avatar: picture }, 'grand'));
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) run(null, async () => { picture = await shrink(file.files[0]); file.value = ''; show(); }, err); } });
-  const save = h('button', { class: 'bouton', type: 'submit' }, 'Enregistrer mon profil');
+  const save = ecrit('button', 'profil.enregistrer', 'Enregistrer mon profil', { class: 'bouton', type: 'submit' });
   const form = h('form', { class: 'bloc', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = Object.fromEntries(new FormData(form));
     const pseudo = f.pseudo.trim();
@@ -1498,12 +1523,12 @@ function profilePage() {
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
   h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 })),
   h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' })),
-  h('div', {}, h('h3', {}, 'Chez moi'), h('p', { class: 'doux petit' }, 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.')),
+  h('div', {}, ecrit('h3', 'profil.chez', 'Chez moi'), ecrit('p', 'profil.chez-aide', 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.', { class: 'doux petit' })),
   h('div', { class: 'deux' }, field('Ville', { name: 'city', value: p.city, maxLength: 80 }), field('Code postal', { name: 'postcode', value: p.postcode, maxLength: 10 })),
-  h('div', {}, h('h3', {}, 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Les deux sont obligatoires.')),
+  h('div', {}, ecrit('h3', 'urgence', 'En cas d’urgence'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Les deux sont obligatoires.')),
   h('div', { class: 'deux' },
     field('Téléphone', { name: 'phone', value: p.phone, required: true, maxLength: 40, type: 'tel' }), field('E-mail', { name: 'contact_email', value: p.contact_email, required: true, type: 'email', maxLength: 120 })),
-  h('div', {}, h('h3', {}, 'Mes réseaux sociaux'), h('p', { class: 'doux petit' }, "Facultatif. Mettez un nom d'utilisateur ou un lien.")),
+  h('div', {}, ecrit('h3', 'profil.reseaux', 'Mes réseaux sociaux'), ecrit('p', 'profil.reseaux-aide', "Facultatif. Mettez un nom d'utilisateur ou un lien.", { class: 'doux petit' })),
   h('div', { class: 'deux' }, networks().map(([k, label]) => field(label, { name: `s_${k}`, value: p.socials[k] || '', maxLength: 200 }))),
   err, h('div', {}, save));
 
@@ -1518,8 +1543,8 @@ function profilePage() {
   h('div', { class: 'deux' }, field('Nouveau mot de passe', { name: 'password', type: 'password', required: true, minLength: 8, maxLength: 72 }), field('Une deuxième fois', { name: 'again', type: 'password', required: true })),
   err2, h('div', {}, change));
   return h('div', { class: 'contenu' },
-    S.admin && h('div', { class: 'bloc' }, h('div', {}, h('h3', {}, 'Sondages'), h('p', { class: 'doux petit' }, 'Posez une question à toute la famille, dans le salon général.')),
-      h('div', {}, h('button', { type: 'button', class: 'bouton nouveau-sondage', onclick: pollDialog }, 'Nouveau sondage'))),
+    S.admin && h('div', { class: 'bloc' }, h('div', {}, ecrit('h3', 'profil.sondages', 'Sondages'), ecrit('p', 'profil.sondages-aide', 'Posez une question à toute la famille, dans le salon général.', { class: 'doux petit' })),
+      h('div', {}, ecrit('button', 'profil.nouveau-sondage', 'Nouveau sondage', { type: 'button', class: 'bouton nouveau-sondage', onclick: pollDialog }))),
     form, pass,
     h('div', { class: 'bloc' }, h('div', {}, h('button', { class: 'bouton second', onclick: () => db.auth.signOut({ scope: 'local' }) }, 'Me déconnecter')),
       !S.admin && h('div', {}, h('button', { class: 'lien danger', onclick: () => confirmDialog('Supprimer votre compte ?', 'Votre compte et votre fiche seront effacés définitivement. Vos messages resteront, sous le nom «\u00a0Ancien membre\u00a0».', 'Supprimer mon compte', async () => { await server({ action: 'delete_me' }); await db.auth.signOut({ scope: 'local' }); }) }, 'Supprimer mon compte'))));
@@ -1527,50 +1552,55 @@ function profilePage() {
 
 /* ---------- Aide ---------- */
 function helpPage() {
-  const part = (title, ...items) => h('section', { class: 'bloc' }, h('h3', {}, title), h('ul', {}, items.map((t) => h('li', {}, t))));
+  // Chaque phrase se réécrit en mode édition, sauf celles qui disent qui voit quoi : elles restent vraies.
+  const li = (key, def) => ecrit('li', `aide.${key}`, def);
+  const fixe = (text) => h('li', {}, text);
+  const part = (key, title, ...items) => h('section', { class: 'bloc' }, ecrit('h3', `aide.${key}`, title), h('ul', {}, items));
   return h('div', { class: 'contenu aide' },
-    part('Parler avec la famille',
-      'Le salon général est au milieu de l’accueil : «\u00a0Ouvrir la discussion\u00a0» pour écrire, «\u00a0Parler en vocal\u00a0» pour appeler toute la famille.',
-      'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.',
-      'Le bouton «\u00a0Photo\u00a0» envoie une image. Cliquez sur une image reçue pour l’agrandir.',
-      'Sous un message, le petit visage ☺ permet de réagir sans écrire.',
-      '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.',
-      'Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.',
-      'Quand un sondage est ouvert, «\u00a0Sondage en cours\u00a0» s’affiche en haut de l’accueil : cliquez dessus pour voter.',
-      'Personne ne voit si vous avez lu un message.',
-      'Sous la photo d’une personne absente, on lit sa dernière connexion. En mode «\u00a0Invisible\u00a0», la vôtre n’est plus mise à jour.',
-      'Le Robot Cocon souhaite bon appétit à 11 h et à 18 h dans le salon général.',
-      'La météo en haut à gauche est celle de chez vous : indiquez votre ville et votre code postal dans «\u00a0Mon profil\u00a0».',
-      'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.',
-      'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.',
-      'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.',
-      "La touche Entrée envoie le message. Maj + Entrée passe à la ligne.",
-      "Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0»."),
-    part('Le vocal',
-      'Dans une discussion, cliquez sur «\u00a0Vocal\u00a0», parlez, puis «\u00a0Envoyer le vocal\u00a0». Deux minutes au maximum.',
-      'Pour écouter un message vocal, cliquez sur le triangle.',
-      '«\u00a0Appeler\u00a0», en haut d’une discussion, fait sonner les participants. Pour rejoindre un appel déjà commencé, cliquez sur «\u00a0Appeler\u00a0» dans la même discussion.',
-      'Terminez avec «\u00a0Raccrocher\u00a0». En mode «\u00a0Ne pas déranger\u00a0», les appels ne sonnent pas.'),
-    part('Les statuts',
-      'Le cadre de couleur autour de chaque photo indique si la personne est là.',
-      'Vert, «\u00a0En ligne\u00a0» : la personne a le logiciel ouvert.',
-      'Rouge, «\u00a0Ne pas déranger\u00a0» : elle est occupée et ne reçoit pas de notifications.',
-      'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé, ou elle est en mode «\u00a0Invisible\u00a0».',
-      'Pour changer le vôtre, cliquez dessus en haut à droite de l’accueil.'),
-    part('Ma fiche',
-      "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom, vos réseaux sociaux et vos contacts d’urgence. Personne d'autre ne peut les modifier.",
-      'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.'),
-    part('Qui peut voir quoi',
+    part('parler', 'Parler avec la famille',
+      li('salon', 'Le salon général est au milieu de l’accueil : «\u00a0Ouvrir la discussion\u00a0» pour écrire, «\u00a0Parler en vocal\u00a0» pour appeler toute la famille.'),
+      li('fiches', 'Sur l’accueil, cliquez sur une personne pour voir sa fiche et lui écrire.'),
+      li('photos', 'Le bouton «\u00a0Photo\u00a0» envoie une image. Cliquez sur une image reçue pour l’agrandir.'),
+      li('reactions', 'Sous un message, le petit visage ☺ permet de réagir sans écrire.'),
+      li('repondre', '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.'),
+      fixe('Sondage dans le salon général : touchez votre choix puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.'),
+      li('sondage-cours', 'Quand un sondage est ouvert, «\u00a0Sondage en cours\u00a0» s’affiche en haut de l’accueil : cliquez dessus pour voter.'),
+      fixe('Personne ne voit si vous avez lu un message.'),
+      li('absent', 'Sous la photo d’une personne absente, on lit sa dernière connexion.'),
+      li('bots', 'Des bots écrivent parfois dans le salon général : bon appétit, rappel, nouveau sondage.'),
+      li('meteo', 'La météo en haut à gauche est celle de chez vous : indiquez votre ville et votre code postal dans «\u00a0Mon profil\u00a0».'),
+      li('nouveau', 'Si elle vous a écrit, «\u00a0Nouveau message\u00a0» apparaît sur sa photo\u00a0: cliquez dessus pour le lire.'),
+      li('menu', 'Le bouton «\u00a0Menu\u00a0», en haut à droite, puis «\u00a0Messages\u00a0», ouvre le salon général et vos conversations.'),
+      li('groupes', 'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.'),
+      li('entree', 'La touche Entrée envoie le message. Maj + Entrée passe à la ligne.'),
+      li('supprimer', 'Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0».')),
+    part('vocal', 'Le vocal',
+      li('vocal-envoyer', 'Dans une discussion, cliquez sur «\u00a0Vocal\u00a0», parlez, puis «\u00a0Envoyer le vocal\u00a0». Deux minutes au maximum.'),
+      li('vocal-ecouter', 'Pour écouter un message vocal, cliquez sur le triangle.'),
+      li('appeler', '«\u00a0Appeler\u00a0», en haut d’une discussion, fait sonner les participants. Pour rejoindre un appel déjà commencé, cliquez sur «\u00a0Appeler\u00a0» dans la même discussion.'),
+      li('raccrocher', 'Terminez avec «\u00a0Raccrocher\u00a0». En mode «\u00a0Ne pas déranger\u00a0», les appels ne sonnent pas.')),
+    part('statuts', 'Les statuts',
+      li('cadre', 'Le cadre de couleur autour de chaque photo indique si la personne est là.'),
+      li('vert', 'Vert, «\u00a0En ligne\u00a0» : la personne a le logiciel en marche, même réduit.'),
+      li('rouge', 'Rouge, «\u00a0Ne pas déranger\u00a0» : elle est occupée et ne reçoit pas de notifications.'),
+      li('gris', 'Gris, «\u00a0Hors ligne\u00a0» : son logiciel est fermé.'),
+      li('changer', 'Pour mettre «\u00a0Ne pas déranger\u00a0», cliquez sur votre statut en haut à droite de l’accueil.')),
+    part('fiche', 'Ma fiche',
+      li('profil', "Ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon profil\u00a0», pour changer votre photo, votre nom, vos réseaux sociaux et vos contacts d’urgence."),
+      li('reseaux', 'Les réseaux sociaux sont facultatifs. Un champ vide ne s’affiche pas.')),
+    h('section', { class: 'bloc' }, h('h3', {}, 'Qui peut voir quoi'), h('ul', {}, [
       'Toute la famille voit les fiches et le salon général.',
-      "Dans le logiciel, seuls les participants voient une conversation privée ou un groupe.",
-      "Les messages sont gardés sur un serveur en ligne et ne sont pas chiffrés de bout en bout. La personne qui gère ce serveur pourrait techniquement y accéder : n'envoyez pas de mots de passe ni de codes bancaires.",
-      "La personne qui vous a envoyé le logiciel peut retirer un compte ou lui donner un mot de passe provisoire."),
-    part('En cas de souci',
-      'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».',
-      "«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.",
-      'Le logiciel s’ouvre tout seul quand l’ordinateur s’allume.',
-      'Un son et une pastille rouge signalent un message privé ou un nouveau sondage (son plus fort), tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.',
-      'En mode «\u00a0Ne pas déranger\u00a0», aucun son.'),
+      'Dans le logiciel, seuls les participants voient une conversation privée ou un groupe.',
+      "L’administrateur de la famille peut corriger les textes du logiciel, les fiches et les photos de profil. Un message d’une autre personne qu’il modifie dans le salon général porte la mention «\u00a0modifié par l'administrateur\u00a0».",
+      "Les messages sont gardés sur un serveur en ligne et ne sont pas chiffrés de bout en bout. La personne qui gère ce serveur pourrait techniquement y accéder : n’envoyez pas de mots de passe ni de codes bancaires.",
+      'La personne qui vous a envoyé le logiciel peut retirer un compte ou lui donner un mot de passe provisoire.',
+    ].map(fixe))),
+    part('souci', 'En cas de souci',
+      li('oublie', 'Mot de passe oublié : demandez un mot de passe provisoire à la personne qui vous a envoyé le logiciel, puis changez-le dans «\u00a0Mon profil\u00a0».'),
+      li('perdue', '«\u00a0Connexion perdue\u00a0» : vérifiez votre connexion Internet. Le logiciel se reconnecte tout seul.'),
+      li('demarrage', 'Le logiciel s’ouvre tout seul quand l’ordinateur s’allume.'),
+      li('sons', 'Un son et une pastille rouge signalent un message privé ou un nouveau sondage (son plus fort), tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.'),
+      li('silence', 'En mode «\u00a0Ne pas déranger\u00a0», aucun son.')),
     h('p', { class: 'doux petit' }, `Version ${config.version}`));
 }
 
@@ -1615,7 +1645,9 @@ function adminPage() {
         "Retirer quelqu'un : cliquez sur «\u00a0Retirer\u00a0», puis changez le code familial.",
         "Si le code circule en dehors de la famille : cliquez sur «\u00a0Changer le code\u00a0».",
         "Dans le salon général, vous pouvez supprimer le message de n'importe qui.",
-        "Vous ne pouvez pas modifier la fiche des autres. Vous ne lisez pas non plus leurs conversations privées ici."].map((t) => h('li', {}, t)))));
+        "Corriger un texte, une fiche, une photo ou un message : « Menu », puis « Mode édition », et cliquez sur le crayon.",
+        "Ajouter un message automatique : « Menu », puis « Créer un bot ».",
+        "Vous ne lisez pas les conversations privées des autres."].map((t) => h('li', {}, t)))));
 }
 
 // Ce que l'administrateur choisit s'applique à toute la famille.
@@ -1644,7 +1676,8 @@ function settingsForm() {
   };
   const form = h('form', { class: 'bloc reglages', onsubmit: (e) => { e.preventDefault(); run(save, async () => {
     const f = new FormData(form);
-    await store({ title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
+    // Les textes et l'image changés en mode édition sont gardés.
+    await store({ ...S.settings, title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), annonce: f.get('annonce').trim(), accent: f.get('accent'), fond: f.get('fond'),
       police: f.get('police'), taille: f.get('taille'), symbole: f.get('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage') });
   }, err); } },
   h('h3', {}, 'Textes'),
@@ -1663,10 +1696,10 @@ function settingsForm() {
   h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
   h('div', { class: 'options' }, RESEAUX.map(([k, label]) => option('checkbox', 'reseaux', k, setting('reseaux').includes(k), label))),
   err, h('div', { class: 'rang' }, save,
-    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille et logo reprendront leur apparence de départ.', 'Revenir', async () => { await store({}); closeDialog(); }) }, 'Réglages d’origine')));
+    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille, logo et textes modifiés reprendront leur apparence de départ.', 'Revenir', async () => { await store({ salon: DEFAUTS.salon }); closeDialog(); }) }, 'Réglages d’origine')));
   return form;
 }
-async function squareLogo(file) {
+async function squareLogo(file, max = 55000) {
   let img;
   try { img = await createImageBitmap(file); } catch { throw problem('Cette image ne peut pas être lue. Essayez une photo JPG ou PNG.'); }
   const side = Math.min(img.width, img.height), canvas = h('canvas', { width: 192, height: 192 });
@@ -1674,11 +1707,13 @@ async function squareLogo(file) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
   let data = canvas.toDataURL('image/webp', 0.9);
-  for (let q = 0.8; data.length > 60000 && q > 0.3; q -= 0.1) data = canvas.toDataURL('image/webp', q);
+  for (let q = 0.8; data.length > max && q > 0.1; q -= 0.1) data = canvas.toDataURL('image/webp', q);
   return data;
 }
 
 /* ---------- Démarrage ---------- */
+// Fenêtre réduite : les animations s'arrêtent, pour ne pas fatiguer l'ordinateur.
+window.bureau.asleep?.((asleep) => document.body.classList.toggle('endormi', asleep));
 db.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT' && S) setTimeout(leave, 0); });
 let retry = null, starting = false;
 function waitForServer() {
