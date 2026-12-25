@@ -8,12 +8,12 @@ const CADRE = {
   visage: [-4, -10, 58, 50], barbe: [-4, -10, 58, 56], corps: [0, -6, 56, 101], bas: [4, 50, 50, 101], pieds: [8, 68, 50, 101], objet: [-14, -14, 60, 101],
 };
 const dessins = new Map();
-function dessin(look, pose = 'debout', miroir = false, salut = false) {
-  const cle = `${pose}|${miroir}|${salut}|${JSON.stringify(look)}`;
+function dessin(look, pose = 'debout', miroir = false, salut = false, vue = 'face') {
+  const cle = `${pose}|${miroir}|${salut}|${vue}|${JSON.stringify(look)}`;
   let d = dessins.get(cle);
   if (!d) {
     if (dessins.size > 600) dessins.clear();
-    d = Avatar.dessiner(look, pose, miroir, salut);
+    d = Avatar.dessiner(look, pose, miroir, salut, vue);
     dessins.set(cle, d);
   }
   return d;

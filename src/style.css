@@ -766,6 +766,17 @@ dialog .entree.urgence { width: 100%; }
 .trouve .qui { display: flex; justify-content: space-between; gap: 12px; }
 .trouve .quoi { overflow-wrap: anywhere; line-height: 1.4; }
 .trouve mark { background: var(--accent); color: var(--sur-accent); border-radius: 3px; padding: 0 2px; }
+/* « Comment me montrer ? », à côté de son personnage. */
+.menu-vue { position: absolute; z-index: 7; width: 430px; max-width: calc(100% - 20px); display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--fond) 97%, transparent); box-shadow: 0 16px 36px #0009; }
+.menu-vue h3 { font-size: 16px; }
+.menu-vue .choix { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.menu-vue .choix button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 10px; border: 2px solid transparent; background: var(--carte); font-weight: 700; font-size: 12px; text-align: center; }
+.menu-vue .choix button:hover { background: var(--survol); }
+.menu-vue .choix button.choisi { border-color: var(--accent); color: var(--accent); }
+.menu-vue .choix canvas { width: 58px; height: 100px; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
+.menu-vue .bouton { min-height: 36px; font-size: 13.5px; justify-content: center; }
+.menu-vue .rang { display: flex; gap: 8px; }
+.menu-vue .rang .bouton { flex: 1; }
 /* Le réglage du robot */
 dialog.large-robot { width: min(880px, calc(100vw - 40px)); }
 dialog.large-perso { width: min(960px, calc(100vw - 40px)); }

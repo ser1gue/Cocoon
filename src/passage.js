@@ -63,7 +63,7 @@ function basculerHistorique(ouvert) {
   const el = tiroir();
   if (!el) return;
   const voulu = ouvert ?? el.hidden;
-  if (voulu) basculerPlaces(false);
+  if (voulu) { basculerPlaces(false); basculerMenuVue(false); }
   el.hidden = !voulu;
   S.tiroir = voulu;
   el.parentElement.classList.toggle('avec-historique', voulu);

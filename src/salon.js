@@ -49,7 +49,8 @@ function composer(occupants) {
         }
       }
     }
-    const d = dessin(o.look, p.pose, p.miroir, o.salut);
+    // « tourne » : la personne regarde de l'autre côté que celui prévu par la place.
+    const d = dessin(o.look, p.pose, Boolean(p.miroir) !== Boolean(o.tourne), o.salut, o.vue);
     const [sx, sy] = projeter(p.u, p.v, p.z + (p.pose === 'assis' ? 3 : 0));
     const x0 = Math.trunc(sx - d.ax), y0 = Math.trunc(sy - d.ay);
     let gauche = d.w, droite = 0, haut = d.h, bas = 0;
@@ -132,7 +133,7 @@ function peindrePiece(forcer) {
   for (const [id, b] of S.bulles) if (b.fin <= maintenant) S.bulles.delete(id);
   const r = robot();
   const occupants = [...prises].filter(([, id]) => !(S.glisse && id === S.me))
-    .map(([place, id]) => ({ id, place, look: id === ROBOT ? r.look : lookDe(person(id)), salut: Boolean(S.bulles.get(id)?.salut) }));
+    .map(([place, id]) => ({ id, place, look: id === ROBOT ? r.look : lookDe(person(id)), salut: Boolean(S.bulles.get(id)?.salut), ...(id === ROBOT ? {} : vueDe(id)) }));
   const { data, boites, W, H } = composer(occupants);
   const source = document.createElement('canvas');
   source.width = W; source.height = H;
@@ -147,9 +148,9 @@ function peindrePiece(forcer) {
   // Les plus bas d'abord : les bulles des personnes devant passent au-dessus.
   for (const b of boites.sort((a, c) => a.y1 - c.y1)) {
     const estRobot = b.id === ROBOT, p = estRobot ? null : person(b.id), moi = b.id === S.me, x = (b.x0 + b.x1) / 2;
-    const titre = estRobot ? (S.admin ? `${r.nom} (régler le robot)` : r.nom) : moi ? 'Vous (cliquez pour changer de place, ou faites glisser)' : fullName(p);
+    const titre = estRobot ? (S.admin ? `${r.nom} (régler le robot)` : r.nom) : moi ? 'Vous (cliquez pour choisir comment vous montrer, ou faites glisser)' : fullName(p);
     const zone = h('button', { type: 'button', class: `piece-zone ${moi ? 'moi' : ''}`, 'data-zone': b.id, title: titre, 'aria-label': titre,
-      onclick: () => (estRobot ? (S.admin ? robotDialog() : basculerHistorique(true)) : moi ? basculerPlaces(true) : showPerson(b.id)),
+      onclick: () => (estRobot ? (S.admin ? robotDialog() : basculerHistorique(true)) : moi ? basculerMenuVue() : showPerson(b.id)),
       onpointerdown: moi ? commencerGlisser : null });
     marques.push(poser(zone, { ...pourcent(b.x0, b.y0), width: `${(100 * (b.x1 - b.x0)) / W}%`, height: `${(100 * (b.y1 - b.y0)) / H}%` }));
     const bulle = S.bulles.get(b.id);
@@ -221,6 +222,7 @@ function basculerPlaces(ouvert) {
   if (!menu || !decor) return;
   const voulu = ouvert ?? menu.hidden;
   if (voulu && S.tiroir) basculerHistorique(false);
+  if (voulu) basculerMenuVue(false);
   menu.hidden = !voulu;
   racine.classList.toggle('choisit', voulu);
   // La pièce se resserre pour que le menu ne la cache pas.
@@ -275,7 +277,9 @@ function commencerGlisser(depart) {
 function prendrePersonnage() {
   const racine = document.getElementById('piece');
   basculerPlaces(false);
-  const d = dessin(lookDe(person(S.me)), 'debout', false, true);
+  basculerMenuVue(false);
+  const v = vueDe(S.me);
+  const d = dessin(lookDe(person(S.me)), 'debout', v.tourne, true, v.vue);
   const fantome = h('canvas', { class: 'piece-fantome', width: d.w, height: d.h, 'aria-hidden': 'true' });
   fantome.getContext('2d').drawImage(toileDe(d), 0, 0);
   const consigne = h('p', { class: 'piece-consigne', role: 'status' }, 'Gardez le bouton enfoncé, puis lâchez sur une place libre');
@@ -321,4 +325,72 @@ function lacherPersonnage(valide) {
   document.getElementById('piece')?.classList.remove('glisse');
   if (valide && cible !== null) choisirPlace(cible);
   else peindrePiece();
+}
+
+/* ---------- Comment je me montre : de face, de profil, de dos… ---------- */
+// Choisi en cliquant sur son personnage ; la famille le voit (annoncé avec ma place).
+const VUES = [['face', 'De face'], ['profil', 'De profil'], ['dos', 'De dos'], ['coucou', 'Coucou'], ['hourra', 'Hourra']];
+const vueValide = (v) => VUES.some(([k]) => k === v?.vue);
+const cleVue = () => `vue:${S.me}`;
+function lireVue() {
+  try {
+    const v = JSON.parse(localStorage.getItem(cleVue()));
+    return vueValide(v) ? { vue: v.vue, tourne: v.tourne === true, vueLe: Number(v.vueLe) || Date.now() } : null;
+  } catch { return null; }
+}
+function vueDe(id) {
+  const v = id === S.me ? S.maVue : S.vues.get(id);
+  return vueValide(v) ? { vue: v.vue, tourne: v.tourne === true } : { vue: 'face', tourne: false };
+}
+function choisirVue(vue, tourne) {
+  S.maVue = { vue, tourne, vueLe: Date.now() };
+  localStorage.setItem(cleVue(), JSON.stringify(S.maVue));
+  peindrePiece();
+  const menu = menuVue();
+  if (menu) { remplirMenuVue(menu); menu.querySelector(`[data-vue="${vue}"]`)?.focus(); }
+  announce();
+}
+
+const menuVue = () => document.querySelector('.menu-vue');
+function basculerMenuVue(ouvert) {
+  const voulu = ouvert ?? !menuVue();
+  menuVue()?.remove();
+  const racine = document.getElementById('piece');
+  if (!voulu || !racine || !decor) return;
+  basculerPlaces(false);
+  if (S.tiroir) basculerHistorique(false);
+  const menu = h('div', { class: 'menu-vue', role: 'group', 'aria-label': 'Comment me montrer' });
+  racine.append(menu);
+  remplirMenuVue(menu);
+  placerMenuVue(menu);
+}
+function remplirMenuVue(menu) {
+  const { vue, tourne } = vueDe(S.me);
+  const look = lookDe(person(S.me));
+  const place = [...repartition(presents())].find(([, id]) => id === S.me)?.[0];
+  const miroir = Boolean(SALON.places[place]?.miroir) !== tourne;
+  const vignette = ([cle, nom]) => {
+    const d = dessin(look, 'debout', miroir, false, cle);
+    const toile = h('canvas', { width: 58, height: 100, 'aria-hidden': 'true' });
+    toile.getContext('2d').drawImage(toileDe(d), Math.floor((58 - d.w) / 2), -16);
+    return h('button', { type: 'button', class: cle === vue ? 'choisi' : '', 'aria-pressed': String(cle === vue), 'data-vue': cle, onclick: () => choisirVue(cle, tourne) }, toile, nom);
+  };
+  menu.replaceChildren(
+    h('h3', {}, 'Comment me montrer ?'),
+    h('div', { class: 'choix' }, VUES.map(vignette)),
+    h('button', { type: 'button', class: 'bouton second tourner', 'aria-pressed': String(tourne), onclick: () => choisirVue(vue, !tourne) }, '↔ Me tourner de l’autre côté'),
+    h('div', { class: 'rang' },
+      h('button', { type: 'button', class: 'bouton second changer-place', onclick: () => basculerPlaces(true) }, ico('pin'), 'Changer de place'),
+      h('button', { type: 'button', class: 'bouton second mon-personnage', onclick: () => go('avatar') }, ico('crayon'), 'Mon personnage')));
+}
+// À côté de mon personnage, sans sortir de l'écran ni couvrir les boutons du haut et la saisie.
+function placerMenuVue(menu) {
+  const racine = document.getElementById('piece');
+  const zone = racine.querySelector('.piece-zone.moi')?.getBoundingClientRect();
+  const cadre = racine.getBoundingClientRect();
+  const l = menu.offsetWidth, ht = menu.offsetHeight;
+  let x = zone ? zone.right - cadre.left + 24 : (cadre.width - l) / 2;
+  if (zone && x + l > cadre.width - 10) x = zone.left - cadre.left - l - 24;
+  const y = zone ? zone.top - cadre.top - 60 : (cadre.height - ht) / 2;
+  Object.assign(menu.style, { left: `${Math.max(10, Math.min(x, cadre.width - l - 10))}px`, top: `${Math.max(66, Math.min(y, cadre.height - ht - 76))}px` });
 }

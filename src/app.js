@@ -51,7 +51,7 @@ const freshState = (me) => ({
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
   cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(), newNotice: false,
   recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
-  places: new Map(), maPlace: null, bulles: new Map(),
+  places: new Map(), maPlace: null, vues: new Map(), maVue: null, bulles: new Map(),
   passage: null, vuSalonLe: 0, vuHisto: 0, tiroir: false, robotARedire: false, glisse: null,
 });
 
@@ -272,9 +272,9 @@ function presenceWait() {
 async function announce() {
   const channel = S?.presenceChannel;
   if (!channel || !S.presenceReady) return;
-  // On n'annonce que ce qui a changé, et pas trop vite. Avec le statut : ma place dans le salon.
+  // On n'annonce que ce qui a changé, et pas trop vite. Avec le statut : ma place dans le salon et comment je m'y montre.
   clearTimeout(S.retry);
-  const moi = { status: S.mood, ...S.maPlace }, texte = JSON.stringify(moi);
+  const moi = { status: S.mood, ...S.maPlace, ...S.maVue }, texte = JSON.stringify(moi);
   if (texte === S.announced) return;
   const wait = presenceWait();
   if (wait) { S.retry = setTimeout(announce, wait); return; }
@@ -292,6 +292,7 @@ async function listenPresence() {
     state.presence = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.some((x) => x.status === 'dnd') ? 'dnd' : 'online']));
     // La place choisie par chacun (le dernier choix, s'il est connecté sur deux ordinateurs).
     state.places = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => Number.isInteger(x.place)).sort((a, b) => b.since - a.since)[0]]).filter(([, x]) => x));
+    state.vues = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => x.vue).sort((a, b) => b.vueLe - a.vueLe)[0]]).filter(([, x]) => x));
     refreshStatuses();
     // Quelqu'un vient de partir : on va chercher son heure de départ.
     syncSeen(true).then((changed) => { if (changed && S === state) refreshStatuses(); }).catch(() => {});
@@ -510,6 +511,7 @@ async function enter(session, isNew) {
   } catch (e) { S = null; throw e; }
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
   S.maPlace = lirePlace();
+  S.maVue = lireVue();
   if (isNew) S.view = 'profile';
   renderShell();
   // Après l'animation de démarrage : les alertes du jour, puis, s'il le faut, la date de naissance.
@@ -763,7 +765,13 @@ window.addEventListener('focus', () => { reprendreSalon(); if (S?.view === 'chat
 // L'historique du salon compte depuis mon dernier passage : on note ce que j'ai vu tant que je suis devant.
 window.addEventListener('blur', () => { noterSiPresent(); });
 setInterval(async () => { if (salonAffiche() && document.hasFocus() && await devantLOrdinateur()) reprendreSalon(); }, 30000);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && S?.tiroir && !$dialog.open && e.target.tagName !== 'TEXTAREA') basculerHistorique(false); });
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !S || $dialog.open) return;
+  if (menuVue()) basculerMenuVue(false);
+  else if (S.tiroir && e.target.tagName !== 'TEXTAREA') basculerHistorique(false);
+});
+// Un clic ailleurs referme le choix « Comment me montrer ? ».
+window.addEventListener('pointerdown', (e) => { if (menuVue() && !e.target.closest('.menu-vue, .piece-zone.moi')) basculerMenuVue(false); }, true);
 window.addEventListener('resize', () => { if (salonAffiche()) peindrePiece(); });
 window.addEventListener('online', () => { if (S) sync(); });
 async function markRead(cid) {
@@ -1852,6 +1860,7 @@ function helpPage() {
       li('avatar', 'Chacun a son personnage. Pour le changer, ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon avatar\u00a0». Sans photo de profil, c’est lui qui vous représente.'),
       li('piece', 'Dans le salon général, les personnes connectées sont dans la pièce. Le bouton «\u00a0Place\u00a0» permet de choisir où vous mettre.'),
       li('glisser', 'Vous pouvez aussi déplacer votre personnage : gardez le bouton de la souris enfoncé dessus et lâchez-le sur une place libre.'),
+      li('vues', 'Cliquez sur votre personnage pour choisir comment vous montrer : de face, de profil, de dos, en faisant coucou ou les bras en l’air.'),
       li('robot', 'Le robot du salon dit à voix haute les messages de la famille : bon appétit, rappels, nouveaux sondages.'),
       li('bulles', 'Ce que quelqu’un écrit apparaît un instant au-dessus de son personnage.')),
     part('grands-jours', 'Les grands jours et les urgences',

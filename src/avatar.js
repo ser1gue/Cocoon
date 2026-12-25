@@ -2,6 +2,7 @@
 /* Les personnages en pixels, dessinés un point après l'autre. C'est la copie fidèle de build/salon/avatar.py
    et pix.py (les maquettes validées) : « node tests/avatar.test.js » compare les deux au pixel près.
    Les choix ajoutés depuis sont écrits une seule fois, dans build/salon/ajouts.py (avatar-ajouts.js).
+   Les vues de profil et de dos, et « hourra », n'existent qu'ici.
    Sert au salon, au menu « Mon avatar » et aux petites têtes. */
 (() => {
   const DX = 14, DY = 18, LW = 84, LH = 128;
@@ -903,7 +904,8 @@
     if (cote < 0 && (['ballon', 'sucette', 'bouquet'].includes(obj) || prise === 'haut')) [coude, main] = [[9, 53], [9, 46]];
     if (obj === 'guitare') [coude, main] = cote < 0 ? [[13, 56], [22, 60]] : [[45, 53], [38, 52]];
     if (cote > 0 && obj === 'portevoix') [coude, main] = [[43, 53], [44, 40]];
-    if (cote < 0 && o.salut) [coude, main] = [[8, 49], [6, 36]]; // il fait coucou
+    if (cote < 0 && (o.salut || o.hourra)) [coude, main] = [[8, 49], [6, 36]]; // il fait coucou
+    if (cote > 0 && o.hourra) [coude, main] = [[48, 49], [50, 36]];
     let tissu = col;
     if (k === 'gilet') tissu = '#f4f1f8';
     if (k === 'salopette') tissu = col !== '#f2bd47' ? '#f2bd47' : '#e0475a';
@@ -1040,11 +1042,162 @@
     }
   }
 
+
+  /* ---------- Vu de dos, vu de profil ---------- */
+  const teinteTorse = (o) => {
+    const a = AJ.HAUTS[o.haut];
+    if (a) return [teinte(a.base, o.col, o.peau), a.base === 'C' ? motifHaut(o.haut, o.col) : null];
+    return [o.col, motifHaut(o.haut, o.col)];
+  };
+  const calque = (peau, dessin) => { const c = new C(); c.peau = peau; dessin(c); return c; };
+  const coller = (c, k, garder = () => true, dx = 0) => {
+    for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
+      const i = (y * LW + x) * 4;
+      if (k.data[i + 3] && garder(x - DX, y - DY)) c.brut(x + dx, y, [k.data[i], k.data[i + 1], k.data[i + 2]]);
+    }
+  };
+  function dessinerDos(c, o, assis) {
+    const [, devant, dos] = CHEVEUX[o.cheveux], H = o.ccol, P = o.peau;
+    bras(c, o, 1, assis);
+    bras(c, o, -1, assis);
+    jambes(c, o, assis);
+    const [col, m] = teinteTorse(o);
+    c.piece(TORSES[o.genre], col, 4, 2, null, true, m);
+    if (o.genre === 'f') taille(c);
+    if (o.haut === 'capuche') c.piece([[19, 38], [37, 38], [34, 48], [28, 51], [22, 48]], sh(col, 0.86), 3, 2);
+    c.ligne([28, 41], [28, 57], sh(col, 0.82));
+    const a = o.acc;
+    if (a.includes('cape')) { c.piece([[18, 39], [38, 39], [47, 82], [39, 80], [33, 86], [24, 81], [16, 87], [9, 82]], '#b8323e', 5, 2); }
+    if (a.includes('ailes')) for (const [s_, x] of [[-1, 24], [1, 32]]) {
+      c.piece([[x, 44], [x + s_ * 18, 28], [x + s_ * 25, 33], [x + s_ * 22, 44], [x + s_ * 24, 49], [x + s_ * 18, 53], [x + s_ * 19, 59], [x + s_ * 11, 60], [x + s_ * 1, 54]], '#e8f4ff', 3, 2, [96, 130, 180]);
+      c.ligne([x + s_ * 3, 46], [x + s_ * 17, 39], '#a9c8ec'); c.ligne([x + s_ * 3, 50], [x + s_ * 16, 49], '#a9c8ec');
+    }
+    if (a.includes('sac')) {
+      c.piece([[19, 40], [37, 40], [39, 46], [38, 61], [18, 61], [17, 46]], '#3f8f6a', 4, 2);
+      c.piece([[21, 49], [35, 49], [34, 58], [22, 58]], sh('#3f8f6a', 0.82), 2, 1);
+    }
+    // La tête vue de derrière : deux oreilles, la nuque, puis les cheveux.
+    c.piece(E(13, 26, 3, 4.2), P, 1, 1, mix(P, OUT, 0.42));
+    c.piece(E(42, 26, 3, 4.2), P, 1, 1, mix(P, OUT, 0.42));
+    c.piece(E(27.5, 23, 15, 17, 2.7), P, 3, 1, mix(P, OUT, 0.78));
+    if (dos) dos(c, H);
+    const coiffe = [[13, 14], [17, 9], [22, 6], [28, 5], [34, 6], [39, 9], [42, 14], [43, 24], [41, 32], [36, 34], [31, 33], [27, 35], [22, 33], [15, 32], [13, 24]];
+    if (o.cheveux === 'couronne') { c.piece([[13, 17], [19, 20], [28, 16], [37, 20], [43, 17], [42, 32], [36, 36], [28, 35], [20, 36], [14, 32]], H, 3, 1); for (const [a_, b_] of [[[21, 22], [19, 33]], [[28, 20], [27, 33]], [[35, 22], [36, 33]]]) c.ligne(a_, b_, sh(H, 0.74)); }
+    else if (o.cheveux !== 'chauve') {
+      const ton = o.cheveux === 'rase' ? mix(H, P, 0.4) : H;
+      c.piece(coiffe, ton, 4, 2);
+      if (o.cheveux !== 'rase') for (const [a_, b_] of [[[27, 9], [24, 19]], [[27, 9], [33, 20]], [[18, 14], [16, 24]], [[37, 14], [39, 24]]]) c.ligne(a_, b_, sh(H, 0.78));
+      coller(c, calque(P, (k) => devant(k, H)), (x, y) => y < 16 || x < 17 || x > 39);
+    }
+    if (o.chapeau) { const [, f, defaut] = CHAPEAUX[o.chapeau]; f(c, o.hcol || defaut); }
+    casque(c, o);
+    const parDessus = CHEVEUX[o.cheveux][3];
+    if (parDessus) coller(c, calque(P, (k) => parDessus(k, H)));
+    if (o.acc.includes('echarpe')) c.piece([[18, 37], [38, 37], [40, 42], [28, 44], [17, 42]], '#c4453f', 3, 2);
+  }
+  function dessinerProfil(c, o, assis) {
+    const [, devant, dos] = CHEVEUX[o.cheveux], H = o.ccol, P = o.peau, B = o.bcol, S = o.scol;
+    const robe = Object.hasOwn(ROBES, o.haut);
+    let bas = o.bas, tb = B;
+    if (robe) [bas, tb] = [ROBES[o.haut], o.col];
+    const [col, m] = teinteTorse(o), a = o.acc;
+    if (a.includes('cape')) c.piece([[24, 39], [28, 40], [22, 84], [16, 80], [9, 84], [14, 62]], '#b8323e', 4, 2);
+    if (a.includes('ailes')) {
+      c.piece([[24, 44], [8, 28], [1, 34], [5, 44], [2, 49], [9, 53], [8, 59], [16, 60], [25, 54]], '#e8f4ff', 3, 2, [96, 130, 180]);
+      c.ligne([21, 47], [6, 38], '#a9c8ec'); c.ligne([21, 51], [7, 49], '#a9c8ec');
+    }
+    if (a.includes('sac')) c.piece([[13, 42], [24, 40], [24, 62], [14, 61], [11, 53]], '#3f8f6a', 3, 2);
+    // Jambes : celle de derrière un peu plus sombre.
+    const courte = COURTES.includes(bas), jupe = JUPES.includes(bas);
+    for (const [dx, ombre] of [[5, 0.78], [0, 1]]) {
+      const x = 25 + dx, peau = sh(P, ombre === 1 ? 1 : 0.86), tissu = ombre === 1 ? tb : sh(tb, ombre), soul = ombre === 1 ? S : sh(S, ombre);
+      if (assis) {
+        // Assis : la cuisse vers l'avant, le mollet qui tombe.
+        const hy = 63 - (dx ? 1 : 0), kx = 39 + dx, ky = 67 - (dx ? 1 : 0);
+        c.piece(c.bande([26, hy], [kx, ky], 5), courte || jupe ? peau : tissu, 2, 1);
+        if (courte) c.piece(c.bande([26, hy], [kx - 3, ky - 1], 5.3), tissu, 2, 1);
+        c.piece(c.bande([kx, ky + 1], [kx, ky + 20], courte || jupe ? 4.2 : 4.6, courte || jupe ? 3.6 : 4.4), courte || jupe ? peau : tissu, 2, 1);
+        soulier(c, kx, ky + 25, o.chauss, soul, P);
+      } else {
+        if (courte || jupe) c.piece([[x - 3.5, 62], [x + 3.5, 62], [x + 3, 92], [x - 3, 92]], peau, 2, 1);
+        if (!jupe) c.piece([[x - 4.5, 60], [x + 4.5, 60], [x + 4, courte ? 75 : 91], [x - 4, courte ? 75 : 91]], tissu, 3, 1);
+        soulier(c, x, 94, o.chauss, soul, P);
+      }
+    }
+    if (jupe && assis) c.piece([[21, 57], [34, 57], [44, 62], [44, bas === 'longue' ? 84 : 70], [37, bas === 'longue' ? 84 : 72], [33, 69], [21, 67]], tb, 3, 2);
+    else if (jupe) c.piece([[22, 58], [34, 58], [39, bas === 'longue' ? 88 : 76], [17, bas === 'longue' ? 88 : 77]], tb, 4, 2);
+    else c.piece([[21.5, 57], [34.5, 57], [34, 66], [22, 66]], tb, 3, 1);
+    // Torse, plus étroit que de face.
+    const torse = o.genre === 'f' ? [[23, 38], [32, 38], [34, 42], [37, 48], [33, 53], [34, 60], [22, 60], [24, 50], [21, 42]] : [[22, 38], [33, 38], [36, 44], [35, 60], [21, 60], [20, 44]];
+    c.piece(torse, col, 4, 2, null, true, m);
+    if (o.haut === 'capuche') c.piece([[18, 37], [26, 37], [25, 47], [20, 45]], sh(col, 0.86), 2, 1);
+    // La tête : un peu moins large, avec le nez qui dépasse.
+    c.piece([[38, 23], [42, 27], [44, 29], [39, 31]], P, 1, 1, mix(P, OUT, 0.6));
+    c.piece(E(28, 23, 13.5, 17, 2.6), P, 3, 1, mix(P, OUT, 0.78));
+    c.piece([[39, 24], [42, 27.5], [43, 29], [39, 29.5]], P, 0, 0, mix(P, P, 0.5), false);
+    c.piece(E(24, 26, 3, 4.4), P, 1, 1, mix(P, OUT, 0.42));
+    for (const [x, y] of [[23, 25], [23, 26], [24, 27]]) c.p(x, y, sh(P, 0.72));
+    // Un seul œil visible.
+    const cil = '#2a1a1e', sourcil = somme(H) > 600 ? '#9a94a8' : sh(H, 0.55);
+    for (let x = 33; x < 38; x++) c.p(x, 21, cil);
+    for (let y = 22; y < 26; y++) { c.p(34, y, '#ffffff'); c.p(35, y, y > 22 ? o.yeux : '#1c1420'); c.p(36, y, '#1c1420'); }
+    for (let x = 33; x < 38; x++) c.p(x, 18, sourcil);
+    const rouge = o.genre === 'f' ? '#b0305a' : '#7a2430';
+    for (const [x, y] of [[35, 32], [36, 33], [37, 33], [38, 33], [39, 32]]) c.p(x, y, rouge);
+    if (o.genre === 'f') { c.p(31, 28, mix(P, '#ef6a6a', 0.42)); c.p(32, 28, mix(P, '#ef6a6a', 0.42)); c.p(33, 21, cil); }
+    if (o.barbe) {
+      const courteB = !['longue'].includes(o.barbe);
+      c.piece([[29, 33], [34, 30], [41, 31], [41, courteB ? 38 : 46], [35, courteB ? 41 : 52], [28, courteB ? 37 : 40]], H, 3, 1);
+      for (const [x, y] of [[36, 33], [37, 33], [38, 33]]) c.p(x, y, rouge);
+    }
+    if (o.lunettes) {
+      const K = o.lcol, plein = o.lunettes === 'soleil';
+      if (plein) c.piece([[32, 20], [40, 20], [39, 27], [33, 27]], '#2c2e3c', 1, 1);
+      else for (const [a_, b_] of [[[32, 20], [39, 20]], [[39, 20], [39, 27]], [[39, 27], [32, 27]], [[32, 27], [32, 20]]]) c.ligne(a_, b_, K);
+      c.ligne([32, 22], [26, 24], K);
+    }
+    // Les cheveux : l'arrière de la tête couvert, le front dégagé.
+    if (dos) coller(c, calque(P, (k) => dos(k, H)), (x) => x < 28);
+    if (o.cheveux === 'couronne') c.piece([[15, 22], [22, 24], [24, 34], [18, 36], [15, 30]], H, 3, 1);
+    else if (o.cheveux !== 'chauve') {
+      const ton = o.cheveux === 'rase' ? mix(H, P, 0.4) : H;
+      c.piece([[14, 14], [19, 8], [26, 6], [33, 7], [39, 11], [40, 16], [32, 15], [28, 18], [27, 23], [22, 22], [21, 28], [24, 34], [18, 34], [15, 28]], ton, 3, 2);
+      coller(c, calque(P, (k) => devant(k, H)), (x, y) => y < 13 || (x < 22 && y < 64));
+    }
+    if (o.chapeau) { const [, f, defaut] = CHAPEAUX[o.chapeau]; f(c, o.hcol || defaut); }
+    if (o.acc.includes('casque')) { c.piece(E(24, 25, 5, 7, 2.4), '#e0475a', 2, 1); c.ligne([24, 18], [27, 4], '#3a3f52'); }
+    if (o.acc.includes('echarpe')) { c.piece([[20, 37], [36, 37], [37, 42], [27, 44], [19, 42]], '#c4453f', 3, 2); c.piece([[31, 42], [36, 42], [35, 55], [30, 54]], '#c4453f', 2, 1); }
+    const parDessus = CHEVEUX[o.cheveux][3];
+    if (parDessus) coller(c, calque(P, (k) => parDessus(k, H)), (x) => x < 24, 6);
+    // Le bras de devant.
+    const manches = HAUTS[o.haut][1];
+    let tissu = o.col;
+    if (o.haut === 'gilet') tissu = '#f4f1f8';
+    if (AJ.HAUTS[o.haut] && AJ.HAUTS[o.haut].manche) tissu = AJ.HAUTS[o.haut].manche;
+    const ep = [27, 43], coude = assis ? [27, 55] : [26, 55], main = assis ? [38, 60] : [29, 66];
+    if (manches === 'longues') {
+      c.piece(c.bande(coude, main, 3.6, 3.0), tissu, 2, 1);
+      c.piece(c.bande(ep, coude, 4.6, 4.0), tissu, 2, 1);
+    } else {
+      c.piece(c.bande(coude, main, 3.6, 3.0), P, 2, 1);
+      c.piece(c.bande(ep, coude, 4.4, 3.8), manches === 'sans' ? P : tissu, 2, 1);
+    }
+    gant(c, main[0], main[1], P);
+  }
+
   // Un personnage : ses points (84 x 128) et le point qui se pose sur le sol (ou sur l'assise).
-  function dessiner(spec, pose = 'debout', miroir = false, salut = false) {
+  // vue : 'face', 'profil', 'dos', 'coucou' ou 'hourra' (bras en l'air).
+  function dessiner(spec, pose = 'debout', miroir = false, salut = false, vue = 'face') {
     const o = propre(spec), c = new C(), assis = pose === 'assis';
     o.salut = salut;
     c.peau = o.peau;
+    o.hourra = vue === 'hourra';
+    if (vue === 'coucou') o.salut = true;
+    if (vue === 'hourra') o.main = null;
+    if (vue === 'dos' || vue === 'profil') {
+      (vue === 'dos' ? dessinerDos : dessinerProfil)(c, o, assis);
+      return rendre(c, vue === 'dos' ? !miroir : miroir, assis);
+    }
     const [, devant, dos, parDessus] = CHEVEUX[o.cheveux];
     const H = o.ccol;
     accDos(c, o);
@@ -1071,6 +1224,9 @@
     bras(c, o, -1, assis);
     if (porte) bras(c, o, 1, assis);
     objet(c, o);
+    return rendre(c, miroir, assis);
+  }
+  function rendre(c, miroir, assis) {
     let data = c.data;
     if (miroir) {
       data = new Uint8ClampedArray(c.data.length);
