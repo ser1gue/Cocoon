@@ -1,11 +1,15 @@
 'use strict';
 /* Les personnages en pixels, dessinés un point après l'autre. C'est la copie fidèle de build/salon/avatar.py
    et pix.py (les maquettes validées) : « node tests/avatar.test.js » compare les deux au pixel près.
+   Les choix ajoutés depuis sont écrits une seule fois, dans build/salon/ajouts.py (avatar-ajouts.js).
    Sert au salon, au menu « Mon avatar » et aux petites têtes. */
 (() => {
   const DX = 14, DY = 18, LW = 84, LH = 128;
   const OUT = [34, 22, 30];
   const PIEDS = [28 + DX, 96 + DY], HANCHE = [28 + DX, 66 + DY];
+  // Les choix ajoutés (build/salon/ajouts.py).
+  const AJ = typeof module !== 'undefined' ? require('./avatar-ajouts.js') : window.AVATAR_AJOUTS;
+  const noms = (table) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v.n]));
 
   /* ---------- Couleurs et formes ---------- */
   const rgb = (c) => (typeof c === 'string' ? [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : c);
@@ -240,15 +244,64 @@
     chignon: ['Chignon', chignon, chignonDos], chignonhaut: ['Chignon haut', chignonhaut], macarons: ['Macarons', macarons],
   };
 
+  /* ---------- Les dessins écrits dans ajouts.py ---------- */
+  function teinte(v, C_, P) {
+    if (typeof v === 'string') return v === 'C' ? C_ : v === 'P' ? P : v;
+    const [k, f] = v;
+    if (k === 'C') return sh(C_, f);
+    if (k === 'P') return sh(P, f);
+    if (k === 'CP') return mix(P, C_, f);
+    return mix(C_, OUT, f);
+  }
+  function motifNomme(nom, col) {
+    const blanc = somme(col) < 600 ? '#f4f1f8' : sh(col, 0.62); // sur un tissu clair, motif foncé
+    if (nom === 'rayuresv') return (x) => (mod(x, 5) < 2 ? blanc : null);
+    if (nom === 'larges') return (x, y) => (mod(y, 8) < 4 ? blanc : null);
+    if (nom === 'matelas') return (x, y) => (mod(y, 6) === 0 ? sh(col, 0.72) : mod(y, 6) === 1 ? sh(col, 1.2) : null);
+    if (nom === 'pois') return (x, y) => (mod(x + Math.floor(y / 6) * 3, 6) < 2 && mod(y, 6) < 2 ? blanc : null);
+    if (nom === 'galon') return (x, y) => (y === 55 || y === 56 ? (mod(x, 4) < 2 ? blanc : '#f8c83a') : null);
+    if (nom === 'hawai') {
+      return (x, y) => {
+        const gx = mod(x + Math.floor(y / 6) * 4, 8), gy = mod(y, 6);
+        if ((gx === 2 && gy === 1) || (gx === 1 && gy === 2) || (gx === 3 && gy === 2) || (gx === 2 && gy === 3)) return '#ffe27a';
+        if (gx === 2 && gy === 2) return '#e0475a';
+        if ((gx === 6 && gy === 4) || (gx === 7 && gy === 5)) return '#3f9a4c';
+        return null;
+      };
+    }
+    if (nom === 'plaid') {
+      return (x, y) => {
+        const a = mod(x, 7), b = mod(y, 7);
+        if (a < 2 && b < 2) return sh(col, 0.6);
+        if (a < 2 || b < 2) return sh(col, 0.8);
+        return a === 4 || b === 4 ? '#f8e0a0' : null;
+      };
+    }
+    return null;
+  }
+  function jouer(c, ops, C_) {
+    for (const op of ops) {
+      if (op[0] === 'P') {
+        const [, forme, col, ombre, clair, opts = {}] = op;
+        const f = Array.isArray(forme) ? forme : forme.e ? E(...forme.e) : c.bande(...forme.s);
+        c.piece(f, teinte(col, C_, c.peau), ombre, clair, 't' in opts ? teinte(opts.t, C_, c.peau) : null, opts.b !== false);
+      } else if (op[0] === 'L') c.ligne(op[1], op[2], teinte(op[3], C_, c.peau));
+      else for (const [x, y] of op[1]) c.p(x, y, teinte(op[2], C_, c.peau));
+    }
+  }
+  const ajout = (ops) => (ops ? (c, col) => jouer(c, ops, col) : null);
+  for (const [k, v] of Object.entries(AJ.CHEVEUX)) CHEVEUX[k] = [v.n, ajout(v.devant), ajout(v.dos), ajout(v.dessus)];
+
   /* ---------- Visage ---------- */
   function visage(c, o) {
     const P = o.peau, iris = o.yeux, pupille = '#1c1420', cil = '#2a1a1e', H = o.ccol;
     const sourcil = somme(H) > 600 ? '#9a94a8' : sh(H, 0.55);
     c.piece(E(14.5, 25.5, 3, 4.2), P, 1, 1, mix(P, OUT, 0.42));
     for (const [x, y] of [[14, 24], [13, 25], [13, 26], [14, 27]]) c.p(x, y, sh(P, 0.72));
-    const r = o.regard;
+    const r = o.regard, femme = o.genre === 'f';
     const ouvert = (x, lg, grand) => {
       const y0 = grand ? 20 : 21;
+      if (femme) { c.p(x - 2, y0 - 1, cil); c.p(x + lg, y0 - 1, cil); } // cils : au coin extérieur
       for (let i = 0; i <= lg; i++) c.p(x - 1 + i, y0, cil);
       for (let y = y0 + 1; y < 26 + (grand ? 1 : 0); y++) {
         c.p(x, y, '#ffffff');
@@ -278,15 +331,19 @@
         for (const [dx, dy] of [[0, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [2, 2], [1, 3]]) c.p(x + dx - (lg === 4 ? 0 : 1), 22 + dy, '#e0304e');
         c.p(x, 23, '#ff9db0');
       }
+      if (femme && (r === 'rieur' || r === 'calme' || r === 'clin')) c.p(x - 2, 21, cil);
+      if (!femme) for (let i = 1; i < lg; i++) c.p(x + i, r === 'grand' ? 16 : 17, sourcil);
       for (let i = 0; i < lg; i++) c.p(x + i, r === 'grand' ? 17 : 18, sourcil);
       c.p(x + lg, r === 'grand' ? 18 : 19, sourcil);
     }
     for (const [x, y, col] of [[32, 26, sh(P, 0.8)], [33, 27, sh(P, 0.8)], [32, 28, sh(P, 0.72)], [31, 28, sh(P, 0.8)]]) c.p(x, y, col);
-    for (const x of [20, 21, 22, 36, 37]) {
-      c.p(x, 28, mix(P, '#ef6a6a', 0.38));
-      c.p(x, 29, mix(P, '#ef6a6a', 0.25));
+    if (femme) {
+      for (const x of [20, 21, 22, 36, 37]) {
+        c.p(x, 28, mix(P, '#ef6a6a', 0.42));
+        c.p(x, 29, mix(P, '#ef6a6a', 0.28));
+      }
     }
-    const bouche = o.bouche, rouge = '#7a2430';
+    const bouche = o.bouche, rouge = femme ? '#b0305a' : '#7a2430';
     const lignes = (rows, x0, y0) => rows.forEach((row, j) => [...row].forEach((ch, i) => {
       const col = ch === 'r' ? rouge : ch === 'w' ? '#ffffff' : ch === 'l' ? '#e0606a' : ch === 's' ? mix(P, '#d8606a', 0.55) : ch === 'd' ? '#4a1018' : null;
       if (col) c.p(x0 + i, y0 + j, col);
@@ -298,6 +355,7 @@
     else if (bouche === 'langue') lignes(['rrrrrrrrr', '.r.lll.r.', '...lll...', '....l....'], 26, 31);
     else if (bouche === 'moue') lignes(['..rrrrr..', '.r.....r.'], 26, 31);
     else if (bouche === 'crie') lignes(['.rrrrrr.', 'rwwwwwwr', 'rddddddr', '.rllllr.', '..rrrr..'], 27, 30);
+    if (femme && ['sourire', 'neutre', 'moue'].includes(bouche)) for (let x = 28; x < 33; x++) c.p(x, 33, '#e0607a');
   }
 
   function barbe(c, o) {
@@ -414,6 +472,8 @@
     noeud: ['Nœud', noeud, '#e8547a'], beret: ['Béret', beret, '#a8323e'], chat: ['Oreilles de chat', chatOreilles, '#3a3444'],
   };
 
+  for (const [k, v] of Object.entries(AJ.CHAPEAUX)) CHAPEAUX[k] = [v.n, ajout(v.ops), v.col];
+
   /* ---------- Habits ---------- */
   const TORSE = [[22, 38], [34, 38], [40, 42], [38, 52], [37, 60], [19, 60], [18, 52], [16, 42]];
   // nom, manches
@@ -424,8 +484,15 @@
     maillot: ['Maillot de sport', 'courtes'], debardeur: ['Débardeur', 'sans'], salopette: ['Salopette', 'courtes'], jean: ['Veste en jean', 'longues'],
     robe: ['Robe', 'courtes'], fleurs: ['Robe à fleurs', 'sans'], soiree: ['Robe de soirée', 'sans'], kimono: ['Kimono', 'longues'],
   };
+  // épaules plus larges pour l'homme, taille marquée et hanches pour la femme
+  const TORSES = {
+    h: [[21, 38], [35, 38], [41, 42], [38, 52], [37, 60], [19, 60], [18, 52], [15, 42]],
+    f: [[23, 38], [33, 38], [39, 42], [35, 51], [38, 60], [18, 60], [21, 51], [17, 42]],
+  };
+  for (const [k, v] of Object.entries(AJ.HAUTS)) HAUTS[k] = [v.n, v.manches];
   function motifHaut(k, col) {
     const blanc = '#f4f1f8';
+    if (AJ.HAUTS[k]) return motifNomme(AJ.HAUTS[k].motif, col);
     if (k === 'mariniere') return (x, y) => (mod(y, 5) < 2 ? blanc : null);
     if (k === 'carreaux') {
       return (x, y) => (mod(x, 7) < 2 && mod(y, 7) < 2 ? sh(col, 0.66) : mod(x, 7) < 2 || mod(y, 7) < 2 ? sh(col, 0.82) : mod(x, 7) === 4 || mod(y, 7) === 4 ? sh(col, 1.3) : null);
@@ -455,22 +522,28 @@
 
   function buste(c, o) {
     const k = o.haut, col = o.col, P = o.peau;
-    const m = motifHaut(k, col);
+    const m = motifHaut(k, col), torse = TORSES[o.genre];
+    const a = AJ.HAUTS[k];
+    if (a) {
+      c.piece(torse, teinte(a.base, col, P), 4, 2, null, true, a.base === 'C' ? m : null);
+      jouer(c, a.ops, col);
+      return;
+    }
     let base = col;
     if (k === 'costume' || k === 'gilet') base = '#f4f1f8';
     if (k === 'salopette') base = col !== '#f2bd47' ? '#f2bd47' : '#e0475a';
     if (k === 'debardeur') {
-      c.piece(TORSE, P, 4, 2);
+      c.piece(torse, P, 4, 2);
       c.piece([[23, 38], [25, 38], [28, 45], [31, 45], [34, 39], [36, 40], [37, 60], [19, 60], [19, 40]], col, 4, 2);
       return;
     }
     if (k === 'fleurs' || k === 'soiree') {
-      c.piece(TORSE, P, 4, 2);
+      c.piece(torse, P, 4, 2);
       c.piece([[22, 39], [25, 39], [28, 43], [31, 43], [34, 39], [36, 40], [38, 52], [37, 60], [19, 60], [18, 50], [20, 41]], col, 4, 2, null, true, m);
       c.piece([[19, 57], [37, 57], [37, 60], [19, 60]], sh(col, 0.7), 0, 0, null, false);
       return;
     }
-    c.piece(TORSE, base, 4, 2, null, true, base === col ? m : null);
+    c.piece(torse, base, 4, 2, null, true, base === col ? m : null);
     const colRond = (t) => {
       c.piece([[23, 37], [34, 37], [32, 40], [28, 41], [25, 40]], t || sh(col, 0.72), 0, 0);
       c.piece([[25, 37], [32, 37], [31, 39], [28, 40], [26, 39]], sh(P, 0.86), 0, 0, null, false);
@@ -567,12 +640,47 @@
     baskets: 'Baskets', montantes: 'Baskets montantes', ville: 'Chaussures de ville', bottes: 'Bottes', pluie: 'Bottes de pluie',
     sandales: 'Sandales', ballerines: 'Ballerines', pantoufles: 'Pantoufles lapin',
   };
-  const ROBES = ['robe', 'fleurs', 'soiree', 'kimono'];
+  Object.assign(BAS, noms(AJ.BAS));
+  Object.assign(CHAUSSURES, noms(AJ.CHAUSSURES));
+  const ROBES = { robe: 'jupe', fleurs: 'jupe', soiree: 'longue', kimono: 'longue' };
+  for (const [k, v] of Object.entries(AJ.HAUTS)) if (v.robe) ROBES[k] = v.robe;
+  const JUPES = ['jupe', 'plissee', 'longue', 'tutu', 'mini', 'droite', 'ecossaise'];
+  const COURTES = ['short', 'cargo', 'jupe', 'plissee', 'tutu', 'corsaire', 'bain', 'mini', 'droite', 'ecossaise'];
+  const PIEDS_NUS = ['sandales', 'ballerines', 'tongs', 'talons']; // sans chaussettes
 
   function soulier(c, x, y, k, S, P) {
     const bord = somme(S) < 560 ? sh(S, 1.5) : '#b9b6c2';
     const forme = [[x - 5, y - 5], [x + 3, y - 5], [x + 8, y - 2], [x + 9, y + 1], [x + 8, y + 2], [x - 5, y + 2]];
-    if (k === 'baskets' || k === 'montantes') {
+    if (k === 'talons') {
+      c.piece([[x - 3, y - 6], [x + 2, y - 6], [x + 4, y - 2], [x - 3, y - 2]], P, 1, 0);
+      c.piece([[x - 5, y - 4], [x - 1, y - 4], [x + 3, y - 2], [x + 9, y + 1], [x + 8, y + 2], [x + 2, y + 1], [x - 2, y - 1], [x - 5, y - 1]], S, 1, 1);
+      c.piece([[x - 5, y - 1], [x - 2, y - 1], [x - 3, y + 3], [x - 5, y + 3]], sh(S, 0.8), 0, 0);
+    } else if (k === 'mocassins') {
+      c.piece(forme, S, 2, 1);
+      for (let i = -5; i < 9; i++) c.p(x + i, y + 1, sh(S, 0.5));
+      c.ligne([x + 1, y - 4], [x + 4, y - 1], sh(S, 1.6));
+      c.p(x + 3, y - 2, '#f8c83a');
+    } else if (k === 'tongs') {
+      c.piece(forme, P, 2, 1);
+      for (let i = -5; i < 9; i++) { c.p(x + i, y + 1, sh(S, 0.8)); c.p(x + i, y + 2, sh(S, 0.6)); }
+      c.ligne([x + 4, y - 3], [x, y], S);
+      c.ligne([x + 4, y - 3], [x + 7, y], S);
+    } else if (k === 'sabots') {
+      c.piece(E(x + 2, y - 1, 8, 4.6, 2.6), S, 3, 2);
+      for (const [a, b] of [[1, -4], [4, -3], [6, -2], [3, -1]]) c.p(x + a, y + b, sh(S, 0.55));
+      c.ligne([x - 4, y - 3], [x - 1, y], sh(S, 1.4));
+    } else if (k === 'santiags') {
+      c.piece([[x - 5, y - 13], [x + 4, y - 11], [x + 4, y - 5], [x + 7, y - 3], [x + 11, y - 1], [x + 9, y + 2], [x - 5, y + 2]], S, 3, 1);
+      c.ligne([x - 4, y - 12], [x + 3, y - 10], sh(S, 1.5));
+      c.ligne([x - 4, y - 8], [x + 1, y - 6], '#e8bd6c');
+      c.ligne([x + 1, y - 6], [x - 3, y - 4], '#e8bd6c');
+      for (let i = -5; i < 10; i++) c.p(x + i, y + 1, sh(S, 0.5));
+    } else if (k === 'rollers') {
+      c.piece([[x - 5, y - 13], [x + 4, y - 13], [x + 4, y - 7], [x + 8, y - 5], [x + 9, y - 2], [x - 5, y - 2]], S, 3, 1);
+      c.piece([[x - 5, y - 2], [x + 9, y - 2], [x + 9, y], [x - 5, y]], '#c8ccda', 0, 0);
+      for (const dx of [-3, 2, 7]) c.piece(E(x + dx, y + 2.2, 2.4, 2.4), '#2c2a38', 1, 1);
+      for (const [a, b] of [[0, -11], [2, -10], [0, -8], [2, -7]]) c.p(x + a, y + b, '#f6f4ee');
+    } else if (k === 'baskets' || k === 'montantes') {
       if (k === 'montantes') c.piece([[x - 5, y - 10], [x + 4, y - 10], [x + 4, y - 4], [x - 5, y - 4]], S, 2, 1);
       c.piece(forme, S, 2, 1);
       for (let i = -5; i < 9; i++) c.p(x + i, y + 1, bord);
@@ -607,20 +715,28 @@
 
   function jambes(c, o, assis) {
     let k = o.bas, B = o.bcol;
-    const P = o.peau, S = o.scol, sk = o.chauss, robe = ROBES.includes(o.haut);
-    if (robe) [k, B] = { robe: ['jupe', o.col], fleurs: ['jupe', o.col], soiree: ['longue', o.col], kimono: ['longue', o.col] }[o.haut];
-    const courte = ['short', 'cargo', 'jupe', 'plissee', 'tutu'].includes(k);
-    const mv = ['fleurs', 'kimono', 'soiree'].includes(o.haut) ? motifHaut(o.haut, o.col) : null;
+    const P = o.peau, S = o.scol, sk = o.chauss, robe = Object.hasOwn(ROBES, o.haut);
+    if (robe) [k, B] = [ROBES[o.haut], o.col];
+    const courte = COURTES.includes(k);
+    let mv = ['fleurs', 'kimono', 'soiree', 'pois'].includes(o.haut) ? motifHaut(o.haut, o.col) : null;
+    if (k === 'ecossaise') mv = motifNomme('plaid', B);
     const chaussette = '#eeecf4';
-    const cuisseMotif = (x0) => (k === 'jean' ? (x) => (x === x0 ? sh(B, 1.1) : null) : null);
+    const cuisseMotif = (x0) => (k === 'jean' || k === 'troue' ? (x) => (x === x0 ? sh(B, 1.1) : null) : null);
     if (assis) {
       [[32, 45], [23, 36]].forEach(([hx, kx], i) => {
         const hy = 63 + (i === 0 ? -2 : 0), ky = 71 + (i === 0 ? -3 : 0);
-        const larg = k === 'large' ? 1.6 : 0;
+        const larg = k === 'large' ? 1.6 : k === 'slim' || k === 'legging' ? -1.0 : 0;
         c.piece(c.bande([hx, hy], [kx, ky], 5 + larg * 0.5), courte ? P : B, 2, 1);
-        if (k === 'short' || k === 'cargo') c.piece(c.bande([hx, hy], [kx - (k === 'short' ? 3 : 0), ky - (k === 'short' ? 1.5 : 0)], 5.4), B, 2, 1);
-        c.piece(c.bande([kx, ky + 1], [kx, ky + 21], courte ? 4.4 : 4.8 + larg * 0.5, courte ? 3.6 : 4.6 + larg), courte ? P : B, 2, 1);
-        if (courte && sk !== 'sandales' && sk !== 'ballerines') c.piece(c.bande([kx, ky + 17], [kx, ky + 22], 3.8), chaussette, 2, 0);
+        if (['short', 'cargo', 'corsaire', 'bain'].includes(k)) c.piece(c.bande([hx, hy], [kx - (k === 'short' ? 3 : 0), ky - (k === 'short' ? 1.5 : 0)], 5.4), B, 2, 1);
+        const basLarge = k === 'pattes' ? 6.6 : 4.6 + larg;
+        c.piece(c.bande([kx, ky + 1], [kx, ky + 21], courte ? 4.4 : 4.8 + larg * 0.5, courte ? 3.6 : basLarge), courte ? P : B, 2, 1);
+        if (k === 'corsaire') c.piece(c.bande([kx, ky + 1], [kx, ky + 11], 4.9, 4.4), B, 2, 1);
+        if (k === 'troue') for (const [a, b] of [[-2, 0], [-1, 0], [0, 0], [-1, 1], [0, 9], [1, 9]]) c.p(kx + a, ky + b, P);
+        if (k === 'pli') {
+          c.ligne([hx, hy - 2], [kx, ky - 2], sh(B, 1.35));
+          c.ligne([kx + 1, ky], [kx + 1, ky + 20], sh(B, 1.35));
+        }
+        if (courte && !PIEDS_NUS.includes(sk)) c.piece(c.bande([kx, ky + 17], [kx, ky + 22], 3.8), chaussette, 2, 0);
         if (k === 'jogging') {
           c.ligne([hx - 1, hy - 1], [kx - 2, ky - 1], '#f4f1f8');
           c.ligne([kx - 2, ky], [kx - 2, ky + 20], '#f4f1f8');
@@ -631,39 +747,60 @@
       for (const x of [33, 22]) {
         if (courte) {
           c.piece(c.bande([x, 70], [x, 89], 4.6, 3.6), P, 2, 1);
-          if (sk !== 'sandales' && sk !== 'ballerines') c.piece(c.bande([x, 83], [x, 89], 3.9), chaussette, 2, 0);
+          if (!PIEDS_NUS.includes(sk)) c.piece(c.bande([x, 83], [x, 89], 3.9), chaussette, 2, 0);
         }
-        if (k === 'short' || k === 'cargo') {
-          const basY = k === 'short' ? 76 : 82;
-          c.piece([[x - 6, 62], [x + 6, 62], [x + 5.5, basY], [x - 5.5, basY]], B, 3, 1);
+        if (['short', 'cargo', 'corsaire', 'bain'].includes(k)) {
+          const basY = { short: 76, cargo: 82, corsaire: 85, bain: 79 }[k];
+          c.piece([[x - 6, 62], [x + 6, 62], [x + 5.5, basY], [x - 5.5, basY]], B, 3, 1, null, true, k === 'bain' ? motifNomme('hawai', B) : null);
           if (k === 'cargo') {
             c.piece([[x - 6, 68], [x + 1, 68], [x + 1, 76], [x - 6, 76]], sh(B, 1.1), 1, 1);
             c.ligne([x - 5, 70], [x, 70], sh(B, 0.6));
-          } else {
+          } else if (k === 'corsaire') {
+            c.ligne([x - 5, 82], [x + 4, 82], sh(B, 0.62));
+          } else if (k === 'short') {
             for (let q = -4; q < 3; q++) c.p(x + q, 70, sh(B, 0.62));
           }
         } else if (!courte) {
           if (k === 'large') c.piece([[x - 5.5, 62], [x + 5.5, 62], [x + 8, 92], [x - 8, 92]], B, 4, 1);
-          else if (k !== 'longue') c.piece([[x - 5.5, 62], [x + 5.5, 62], [x + 4.5, 91], [x - 4.5, 91]], B, 3, 1, null, true, cuisseMotif(x - 2));
+          else if (k === 'slim' || k === 'legging') {
+            c.piece([[x - 5, 62], [x + 5, 62], [x + 3.4, 91], [x - 3.4, 91]], B, 3, 1);
+            if (k === 'legging') c.ligne([x - 2, 65], [x - 1, 88], sh(B, 1.3));
+          } else if (k === 'pattes') {
+            c.piece([[x - 5, 62], [x + 5, 62], [x + 4, 76], [x + 7.5, 92], [x - 7.5, 92], [x - 4, 76]], B, 4, 1);
+          } else if (k !== 'longue') {
+            const g = o.genre === 'f' ? 0.7 : 0;
+            c.piece([[x - 5.5 + g, 62], [x + 5.5 - g, 62], [x + 4.5 - g, 91], [x - 4.5 + g, 91]], B, 3, 1, null, true, cuisseMotif(x - 2));
+          }
           if (k === 'jogging') {
             c.ligne([x - 3, 63], [x - 2, 88], '#f4f1f8');
             c.piece([[x - 5, 86], [x + 5, 86], [x + 4.5, 91], [x - 4.5, 91]], sh(B, 0.75), 1, 0);
           }
-          if (k === 'jean') {
+          if (k === 'jean' || k === 'troue') {
             c.ligne([x - 4, 89], [x + 4, 89], sh(B, 1.4));
             c.ligne([x - 4, 64], [x, 67], sh(B, 1.4));
           }
+          if (k === 'troue') for (const [a, b] of [[-3, 76], [-2, 76], [-1, 76], [0, 76], [-2, 77], [-1, 77], [1, 70], [2, 70], [0, 83], [1, 83]]) c.p(x + a, b, P);
+          if (k === 'pli') c.ligne([x, 64], [x, 89], sh(B, 1.35));
         }
         soulier(c, x, 94, sk, S, P);
       }
     }
     // Jupes et taille.
-    if (['jupe', 'plissee', 'tutu', 'longue'].includes(k)) {
-      if (assis) {
+    if (JUPES.includes(k)) {
+      if (assis && k === 'mini') {
+        c.piece([[17, 56], [37, 56], [42, 63], [41, 68], [35, 69], [29, 67], [17, 64]], B, 3, 2);
+      } else if (assis) {
         c.piece([[17, 56], [37, 56], [43, 65], [44, k !== 'longue' ? 72 : 78], [37, k !== 'longue' ? 74 : 82], [30, 70], [17, 66]], B, 3, 2, null, true, mv);
         if (k === 'longue') c.piece([[31, 70], [45, 68], [50, 90], [33, 93], [19, 88], [20, 66]], B, 4, 2, null, true, mv);
       } else if (k === 'jupe') {
         c.piece([[19, 58], [37, 58], [42, 77], [36, 79], [27, 80], [14, 77]], B, 4, 2, null, true, mv);
+      } else if (k === 'mini') {
+        c.piece([[19, 58], [37, 58], [40, 69], [33, 71], [24, 71], [16, 69]], B, 4, 2);
+      } else if (k === 'droite') {
+        c.piece([[19, 58], [37, 58], [36, 81], [28, 82], [20, 81]], B, 4, 2);
+        c.ligne([30, 72], [30, 81], sh(B, 0.6));
+      } else if (k === 'ecossaise') {
+        c.piece([[19, 58], [37, 58], [43, 76], [38, 79], [34, 76], [30, 80], [26, 77], [22, 80], [18, 76], [13, 77]], B, 4, 2, null, true, mv);
       } else if (k === 'plissee') {
         c.piece([[19, 58], [37, 58], [43, 76], [38, 79], [34, 76], [30, 80], [26, 77], [22, 80], [18, 76], [13, 77]], B, 4, 2);
         for (const [x, x2] of [[22, 18], [26, 24], [30, 30], [34, 37]]) {
@@ -681,8 +818,8 @@
       if (!robe) c.piece([[19, 57], [37, 57], [37, 61], [19, 61]], sh(B, 0.8), 2, 0);
     } else if (!robe) {
       c.piece(k !== 'large' ? [[18, 57], [38, 57], [39, 66], [30, 68], [27, 65], [24, 68], [17, 66]] : [[18, 57], [38, 57], [40, 68], [30, 70], [27, 66], [24, 70], [16, 68]], B, 3, 1);
-      if (['jean', 'pantalon', 'cargo', 'short'].includes(k)) {
-        c.piece([[19, 57], [37, 57], [37, 60], [19, 60]], k !== 'jean' ? '#4a3424' : sh(B, 0.72), 1, 0);
+      if (['jean', 'pantalon', 'cargo', 'short', 'slim', 'pattes', 'troue', 'pli'].includes(k)) {
+        c.piece([[19, 57], [37, 57], [37, 60], [19, 60]], ['jean', 'slim', 'troue'].includes(k) ? sh(B, 0.72) : '#4a3424', 1, 0);
         for (const x of [28, 29, 30]) { c.p(x, 58, '#d8dbe6'); c.p(x, 59, '#9aa0b4'); }
       }
       if (k === 'jogging') {
@@ -695,6 +832,12 @@
   /* ---------- Accessoires et objets ---------- */
   const ACCESSOIRES = { echarpe: 'Écharpe', cravate: 'Cravate', papillon: 'Nœud papillon', collier: 'Collier', casque: 'Casque audio', sac: 'Sac à dos', cape: 'Cape', ailes: 'Ailes' };
   const OBJETS = { tasse: 'Tasse de chocolat', verre: 'Verre d’eau', livre: 'Livre', telephone: 'Téléphone', ballon: 'Ballon', bouquet: 'Bouquet', cadeau: 'Cadeau', sucette: 'Sucette', guitare: 'Guitare', portevoix: 'Porte-voix' };
+
+  Object.assign(ACCESSOIRES, noms(AJ.ACCESSOIRES));
+  Object.assign(OBJETS, noms(AJ.OBJETS));
+  function parures(c, o) {
+    for (const a of o.acc) if (AJ.ACCESSOIRES[a]) jouer(c, AJ.ACCESSOIRES[a].ops, '#f8c83a');
+  }
 
   function accDos(c, o) {
     const a = o.acc;
@@ -751,27 +894,31 @@
   // cote -1 : bras de gauche à l'écran (devant) ; 1 : bras de droite.
   function bras(c, o, cote, assis) {
     const P = o.peau, col = o.col, k = o.haut, manches = HAUTS[k][1];
-    const ep = cote < 0 ? [18, 43] : [38, 43];
-    let [coude, main] = assis ? (cote < 0 ? [[14, 55], [27, 61]] : [[41, 53], [40, 61]]) : (cote < 0 ? [[14, 55], [14, 66]] : [[42, 55], [43, 66]]);
-    const obj = o.main;
-    if (cote < 0 && ['tasse', 'verre', 'livre', 'telephone', 'cadeau'].includes(obj)) [coude, main] = [[12, 56], [21, 58]];
-    if (cote < 0 && ['ballon', 'sucette', 'bouquet'].includes(obj)) [coude, main] = [[9, 53], [9, 46]];
+    // la femme a les épaules plus étroites, l'homme plus larges
+    const serre = (o.genre === 'f' ? 1.3 : -0.7) * (cote < 0 ? 1 : -1);
+    const ep = cote < 0 ? [18 + serre, 43] : [38 + serre, 43];
+    let [coude, main] = assis ? (cote < 0 ? [[14, 55], [27, 61]] : [[41, 53], [40, 61]]) : (cote < 0 ? [[14 + serre, 55], [14 + serre, 66]] : [[42 + serre, 55], [43 + serre, 66]]);
+    const obj = o.main, prise = AJ.OBJETS[obj] && AJ.OBJETS[obj].prise;
+    if (cote < 0 && (['tasse', 'verre', 'livre', 'telephone', 'cadeau'].includes(obj) || prise === 'poitrine')) [coude, main] = [[12, 56], [21, 58]];
+    if (cote < 0 && (['ballon', 'sucette', 'bouquet'].includes(obj) || prise === 'haut')) [coude, main] = [[9, 53], [9, 46]];
     if (obj === 'guitare') [coude, main] = cote < 0 ? [[13, 56], [22, 60]] : [[45, 53], [38, 52]];
     if (cote > 0 && obj === 'portevoix') [coude, main] = [[43, 53], [44, 40]];
     if (cote < 0 && o.salut) [coude, main] = [[8, 49], [6, 36]]; // il fait coucou
     let tissu = col;
     if (k === 'gilet') tissu = '#f4f1f8';
     if (k === 'salopette') tissu = col !== '#f2bd47' ? '#f2bd47' : '#e0475a';
-    const m = ['mariniere', 'carreaux', 'kimono'].includes(k) ? motifHaut(k, col) : null;
+    if (AJ.HAUTS[k] && AJ.HAUTS[k].manche) tissu = AJ.HAUTS[k].manche;
+    const m = ['mariniere', 'carreaux', 'kimono', 'rayuresv', 'raye', 'rugby', 'doudoune', 'pyjama', 'pois', 'hawai'].includes(k) ? motifHaut(k, col) : null;
+    const fin = o.genre === 'f' ? 0.4 : 0; // bras un peu plus fins
     if (manches === 'longues') {
-      c.piece(c.bande(coude, main, 3.6, k !== 'kimono' ? 3.0 : 5.4), tissu, 2, 1, null, true, m);
-      c.piece(c.bande(ep, coude, 4.6, 4.0), tissu, 2, 1, null, true, m);
+      c.piece(c.bande(coude, main, 3.6 - fin, (k !== 'kimono' ? 3.0 : 5.4) - fin), tissu, 2, 1, null, true, m);
+      c.piece(c.bande(ep, coude, 4.6 - fin, 4.0 - fin), tissu, 2, 1, null, true, m);
       const vers = (t) => [main[0] + (coude[0] - main[0]) * t, main[1] + (coude[1] - main[1]) * t];
       c.piece(c.bande(vers(0.18), vers(0.28), 3.6), k === 'costume' || k === 'noel' ? '#f4f1f8' : sh(tissu, 0.7), 0, 0, null, false);
     } else {
-      c.piece(c.bande(coude, main, 3.6, 3.0), P, 2, 1);
-      c.piece(c.bande(ep, coude, 4.4, 3.8), manches === 'sans' ? P : tissu, 2, 1);
-      if (manches === 'courtes') c.piece(c.bande([coude[0], coude[1] - 2], coude, 4.1), sh(tissu, 1.22), 2, 0);
+      c.piece(c.bande(coude, main, 3.6 - fin, 3.0 - fin), P, 2, 1);
+      c.piece(c.bande(ep, coude, 4.4 - fin, 3.8 - fin), manches === 'sans' ? P : tissu, 2, 1, null, true, manches !== 'sans' ? m : null);
+      if (manches === 'courtes') c.piece(c.bande([coude[0], coude[1] - 2], coude, 4.1 - fin), sh(tissu, 1.22), 2, 0);
     }
     gant(c, main[0], main[1], P);
   }
@@ -779,7 +926,9 @@
   function objet(c, o) {
     const k = o.main, P = o.peau;
     if (!k) return;
-    if (k === 'tasse') {
+    if (AJ.OBJETS[k]) {
+      jouer(c, AJ.OBJETS[k].ops, o.col);
+    } else if (k === 'tasse') {
       c.piece([[20, 54], [30, 54], [29, 65], [21, 65]], '#e0475a', 3, 1);
       c.piece(E(25, 54, 5, 2), '#6b3f22', 0, 0);
       c.ligne([30, 56], [33, 58], '#e0475a');
@@ -847,23 +996,28 @@
   }
 
   /* ---------- Les choix proposés ---------- */
-  const PEAUX = ['#ffe0c6', '#f7c8a2', '#eeb18a', '#dc9a70', '#c07f52', '#a06238', '#7c4a2c', '#57321f'];
-  const CCOLS = [['Noir', '#2c2630'], ['Brun foncé', '#4a2c20'], ['Brun', '#6b4226'], ['Châtain', '#94603a'], ['Roux', '#c85a2c'], ['Auburn', '#8c3428'], ['Blond foncé', '#c4903c'], ['Blond', '#e8b84e'], ['Platine', '#f4e2a4'], ['Gris', '#a8a4b4'], ['Blanc', '#eceaf2'], ['Bleu', '#3f7fd0'], ['Rose', '#e86aa8'], ['Violet', '#8a5cc8'], ['Vert', '#3fa878'], ['Rouge', '#d0303c']];
-  const YCOLS = ['#3a2418', '#7a4a20', '#3f8f5c', '#3f6fb4', '#6a5a9a', '#808a98', '#c48a20'];
-  const TISSUS = ['#d4434e', '#e8703c', '#f2bd47', '#8cbf45', '#3f9a62', '#3fa894', '#4a96d8', '#3f66a8', '#353f66', '#7a55b0', '#cc5f86', '#f08ab0', '#8a5a3c', '#b39a5e', '#e8e4ee', '#8a8a98', '#2e2c38'];
+  const { PEAUX, CCOLS, YCOLS, TISSUS } = AJ;
   const REGARDS = { normal: 'Normal', grand: 'Grands yeux', rieur: 'Rieur', clin: 'Clin d’œil', calme: 'Calme', coeur: 'Amoureux' };
   const BOUCHES = { sourire: 'Sourire', grand: 'Grand sourire', crie: 'Qui chante', surpris: 'Surpris', langue: 'Langue tirée', neutre: 'Sérieux', moue: 'Boudeur' };
   const BARBES = { moustache: 'Moustache', bouc: 'Bouc', courte: 'Barbe courte', longue: 'Grande barbe' };
   const LUNETTES = { rondes: 'Rondes', carrees: 'Carrées', soleil: 'De soleil', coeur: 'En cœur' };
+  // Qui voit quel choix : 'f', 'h', ou 'u' (les deux).
+  function genreDe(cle, v) {
+    const table = { cheveux: 'CHEVEUX', haut: 'HAUTS', bas: 'BAS', chauss: 'CHAUSSURES', chapeau: 'CHAPEAUX', acc: 'ACCESSOIRES', main: 'OBJETS' }[cle];
+    if (cle === 'barbe') return 'h';
+    if (table && AJ[table][v]) return AJ[table][v].g;
+    return ['f', 'h'].find((g) => (AJ.GENRES[g][cle] || []).includes(v)) || 'u';
+  }
+  const femmeParDefaut = (o) => ['haut', 'bas', 'cheveux'].some((cle) => genreDe(cle, o[cle]) === 'f');
   const DEFAUT = {
-    peau: '#f7c8a2', cheveux: 'court', ccol: '#6b4226', yeux: '#3f6fb4', regard: 'normal', bouche: 'sourire', barbe: null, lunettes: null, lcol: '#3a3f52',
+    genre: null, peau: '#f7c8a2', cheveux: 'court', ccol: '#6b4226', yeux: '#3f6fb4', regard: 'normal', bouche: 'sourire', barbe: null, lunettes: null, lcol: '#3a3f52',
     chapeau: null, hcol: null, haut: 'tshirt', col: '#4a96d8', bas: 'jean', bcol: '#3a5590', chauss: 'baskets', scol: '#e8e6e0', acc: [], main: null,
   };
 
   // Ce qui vient du serveur est vérifié : seules les valeurs connues sont gardées.
   function propre(spec) {
     const o = { ...DEFAUT, acc: [] };
-    if (!spec || typeof spec !== 'object') return o;
+    if (!spec || typeof spec !== 'object') return { ...o, genre: 'h' };
     const couleur = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
     for (const k of ['peau', 'ccol', 'yeux', 'lcol', 'col', 'bcol', 'scol']) if (couleur(spec[k])) o[k] = spec[k];
     if (couleur(spec.hcol)) o.hcol = spec.hcol;
@@ -871,13 +1025,26 @@
       if (typeof spec[k] === 'string' && Object.hasOwn(table, spec[k])) o[k] = spec[k];
     }
     if (Array.isArray(spec.acc)) o.acc = [...new Set(spec.acc.filter((a) => typeof a === 'string' && Object.hasOwn(ACCESSOIRES, a)))].slice(0, 3);
+    o.genre = spec.genre === 'h' || spec.genre === 'f' ? spec.genre : femmeParDefaut(o) ? 'f' : 'h';
     return o;
+  }
+
+  // La silhouette femme : le buste (la taille vient de la forme du torse).
+  function taille(c) {
+    for (const [a, b] of [[[23, 47], [26, 49]], [[30, 49], [33, 47]]]) {
+      const n = int(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))) || 1;
+      for (let i = 0; i <= n; i++) {
+        const x = int(a[0] + (b[0] - a[0]) * i / n + 0.5), y = int(a[1] + (b[1] - a[1]) * i / n + 0.5);
+        if (c.data[((y + DY) * LW + (x + DX)) * 4 + 3]) c.p(x, y, sh(c.get(x, y), 0.74));
+      }
+    }
   }
 
   // Un personnage : ses points (84 x 128) et le point qui se pose sur le sol (ou sur l'assise).
   function dessiner(spec, pose = 'debout', miroir = false, salut = false) {
     const o = propre(spec), c = new C(), assis = pose === 'assis';
     o.salut = salut;
+    c.peau = o.peau;
     const [, devant, dos, parDessus] = CHEVEUX[o.cheveux];
     const H = o.ccol;
     accDos(c, o);
@@ -886,6 +1053,7 @@
     if (!porte) bras(c, o, 1, assis);
     jambes(c, o, assis);
     buste(c, o);
+    if (o.genre === 'f') taille(c);
     accDevant(c, o);
     c.piece(E(27, 23, 15, 17, 2.7), o.peau, 3, 1, mix(o.peau, OUT, 0.78));
     visage(c, o);
@@ -898,6 +1066,7 @@
     }
     casque(c, o);
     echarpe(c, o);
+    parures(c, o);
     if (parDessus) parDessus(c, H);
     bras(c, o, -1, assis);
     if (porte) bras(c, o, 1, assis);
@@ -921,29 +1090,32 @@
       return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
     };
     const un = (list) => list[Math.floor(r() * list.length)];
-    const fille = r() < 0.5;
+    const fille = r() < 0.5, genre = fille ? 'f' : 'h';
+    // seulement les choix de ce genre (et ceux des deux)
+    const pour = (cle, table) => Object.keys(table).filter((v) => ['u', genre].includes(genreDe(cle, v)));
     const o = {
-      peau: un(PEAUX),
-      cheveux: un(fille ? ['long', 'ondule', 'queue', 'haute', 'couettes', 'tresses', 'natte', 'chignon', 'chignonhaut', 'macarons', 'carre', 'carrefrange', 'milong', 'longboucle', 'frangelong', 'afro'] : ['court', 'raie', 'brosse', 'cote', 'banane', 'crete', 'boucle', 'emo', 'dreads', 'couronne', 'afro', 'chauve']),
+      genre,
+      peau: un(PEAUX.slice(1, 11)),
+      cheveux: un(pour('cheveux', CHEVEUX)),
       ccol: un(CCOLS.slice(0, 11).concat(CCOLS.slice(0, 11), CCOLS.slice(0, 11), CCOLS.slice(11)))[1],
-      yeux: un(YCOLS),
-      haut: un(fille ? ['tshirt', 'mariniere', 'pull', 'roule', 'noel', 'carreaux', 'capuche', 'jean', 'salopette', 'robe', 'fleurs', 'soiree', 'kimono', 'chemise', 'debardeur'] : ['tshirt', 'pull', 'roule', 'noel', 'chemise', 'carreaux', 'polo', 'capuche', 'costume', 'cuir', 'gilet', 'maillot', 'salopette', 'jean', 'mariniere']),
-      col: un(TISSUS),
-      bas: un(fille ? ['jupe', 'plissee', 'longue', 'jean', 'large', 'tutu', 'pantalon'] : ['jean', 'pantalon', 'jogging', 'short', 'cargo', 'large']),
-      bcol: un(TISSUS), chauss: un(Object.keys(CHAUSSURES)), scol: un(TISSUS),
+      yeux: un(YCOLS.slice(0, 7)),
+      haut: un(pour('haut', HAUTS)),
+      col: un(TISSUS.slice(0, 17)),
+      bas: un(pour('bas', BAS)),
+      bcol: un(TISSUS.slice(0, 17)), chauss: un(pour('chauss', CHAUSSURES)), scol: un(TISSUS.slice(0, 17)),
       regard: un(['normal', 'normal', 'normal', 'normal', 'normal', ...Object.keys(REGARDS)]),
       bouche: un(['sourire', 'sourire', 'sourire', 'sourire', 'sourire', ...Object.keys(BOUCHES)]),
     };
     if (r() < 0.25) o.lunettes = un(['rondes', 'carrees', 'soleil']);
     if (!fille && r() < 0.28) o.barbe = un(Object.keys(BARBES));
-    if (r() < 0.28) o.chapeau = un(Object.keys(CHAPEAUX));
-    if (r() < 0.3) o.acc = [un(Object.keys(ACCESSOIRES))];
-    if (r() < 0.22) o.main = un(Object.keys(OBJETS));
+    if (r() < 0.28) o.chapeau = un(pour('chapeau', CHAPEAUX));
+    if (r() < 0.3) o.acc = [un(pour('acc', ACCESSOIRES))];
+    if (r() < 0.22) o.main = un(pour('main', OBJETS));
     return propre(o);
   }
 
   const Avatar = {
-    LW, LH, DX, DY, dessiner, propre, hasard,
+    LW, LH, DX, DY, dessiner, propre, hasard, genreDe,
     PEAUX, CCOLS, YCOLS, TISSUS, REGARDS, BOUCHES, BARBES, LUNETTES, BAS, CHAUSSURES, ACCESSOIRES, OBJETS,
     CHEVEUX: Object.fromEntries(Object.entries(CHEVEUX).map(([k, v]) => [k, v[0]])),
     CHAPEAUX: Object.fromEntries(Object.entries(CHAPEAUX).map(([k, v]) => [k, v[0]])),

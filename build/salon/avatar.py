@@ -1,9 +1,13 @@
 # Générateur d'avatars pixel par pixel : chaque choix du menu est un morceau dessiné ici.
+import json
 import random
 import numpy as np
 from PIL import Image
 import pix
 from pix import rgb, sh, mix, OUT
+from ajouts import tout
+
+AJ = json.loads(json.dumps(tout()))  # les choix ajoutés, tels que le logiciel les lira
 
 DX, DY = 14, 18
 LW, LH = 84, 128
@@ -283,6 +287,88 @@ CHEVEUX = {
 }
 
 
+# ------------------------------------------------------------------ DESSINS ÉCRITS DANS ajouts.py
+def teinte(v, C, P):
+    if isinstance(v, str):
+        return C if v == 'C' else P if v == 'P' else v
+    k, f = v
+    if k == 'C':
+        return sh(C, f)
+    if k == 'P':
+        return sh(P, f)
+    if k == 'CP':
+        return mix(P, C, f)
+    return mix(C, OUT, f)
+
+
+def motif_nomme(nom, col):
+    blanc = '#f4f1f8' if sum(rgb(col)) < 600 else sh(col, .62)  # sur un tissu clair, motif foncé
+    if nom == 'rayuresv':
+        return lambda x, y: blanc if x % 5 < 2 else None
+    if nom == 'larges':
+        return lambda x, y: blanc if y % 8 < 4 else None
+    if nom == 'matelas':
+        return lambda x, y: sh(col, .72) if y % 6 == 0 else sh(col, 1.2) if y % 6 == 1 else None
+    if nom == 'pois':
+        return lambda x, y: blanc if (x + (y // 6) * 3) % 6 < 2 and y % 6 < 2 else None
+    if nom == 'galon':
+        return lambda x, y: (blanc if x % 4 < 2 else '#f8c83a') if y in (55, 56) else None
+    if nom == 'hawai':
+        def f(x, y):
+            gx, gy = (x + (y // 6) * 4) % 8, y % 6
+            if (gx, gy) in ((2, 1), (1, 2), (3, 2), (2, 3)):
+                return '#ffe27a'
+            if (gx, gy) == (2, 2):
+                return '#e0475a'
+            if (gx, gy) in ((6, 4), (7, 5)):
+                return '#3f9a4c'
+        return f
+    if nom == 'plaid':
+        def f(x, y):
+            a, b = x % 7, y % 7
+            if a < 2 and b < 2:
+                return sh(col, .6)
+            if a < 2 or b < 2:
+                return sh(col, .8)
+            if a == 4 or b == 4:
+                return '#f8e0a0'
+        return f
+    return None
+
+
+def jouer(c, ops, C):
+    for op in ops:
+        if op[0] == 'P':
+            forme, col, ombre, clair = op[1:5]
+            opts = op[5] if len(op) > 5 else {}
+            if isinstance(forme, dict):
+                f = E(*forme['e']) if 'e' in forme else c.bande(*forme['s'])
+            else:
+                f = [tuple(q) for q in forme]
+            couleur = teinte(col, C, c.peau)
+            c.piece(f, couleur, ombre, clair, teinte(opts['t'], C, c.peau) if 't' in opts else None, opts.get('b', True))
+        elif op[0] == 'L':
+            c.ligne(tuple(op[1]), tuple(op[2]), teinte(op[3], C, c.peau))
+        else:
+            for x, y in op[1]:
+                c.p(x, y, teinte(op[2], C, c.peau))
+
+
+def _ajout(ops):
+    return (lambda c, col: jouer(c, ops, col)) if ops else None
+
+
+for k_, v_ in AJ['CHEVEUX'].items():
+    CHEVEUX[k_] = (v_['n'], _ajout(v_['devant']), _ajout(v_['dos']), _ajout(v_['dessus']))
+
+
+def femme_par_defaut(o):
+    """un personnage enregistré sans « genre » : déduit de ce qu'il porte."""
+    def f(cle, table, v):
+        return v in AJ['GENRES']['f'].get(cle, []) or AJ[table].get(v, {}).get('g') == 'f'
+    return f('haut', 'HAUTS', o['haut']) or f('bas', 'BAS', o['bas']) or f('cheveux', 'CHEVEUX', o['cheveux'])
+
+
 # ------------------------------------------------------------------ VISAGE
 def visage(c, o):
     P = o['peau']
@@ -293,9 +379,13 @@ def visage(c, o):
     for q in ((14, 24), (13, 25), (13, 26), (14, 27)):
         c.p(*q, sh(P, .72))
     r = o.get('regard', 'normal')
+    femme = o['genre'] == 'f'
 
     def ouvert(x, lg, grand=False):
         y0 = 20 if grand else 21
+        if femme:  # cils : au coin extérieur
+            c.p(x - 2, y0 - 1, cil)
+            c.p(x + lg, y0 - 1, cil)
         for i in range(lg + 1):
             c.p(x - 1 + i, y0, cil)
         for y in range(y0 + 1, 26 + (1 if grand else 0)):
@@ -329,16 +419,22 @@ def visage(c, o):
             for dx, dy in ((0, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (2, 1), (3, 1), (0, 2), (1, 2), (2, 2), (1, 3)):
                 c.p(x + dx - (0 if lg == 4 else 1), 22 + dy, '#e0304e')
             c.p(x, 23, '#ff9db0')
+        if femme and r in ('rieur', 'calme', 'clin'):
+            c.p(x - 2, 21, cil)
+        if not femme:
+            for i in range(1, lg):
+                c.p(x + i, 16 if r == 'grand' else 17, sourcil)
         for i in range(lg):
             c.p(x + i, 17 if r == 'grand' else 18, sourcil)
         c.p(x + lg, 18 if r == 'grand' else 19, sourcil)
     for q, col in (((32, 26), sh(P, .8)), ((33, 27), sh(P, .8)), ((32, 28), sh(P, .72)), ((31, 28), sh(P, .8))):
         c.p(*q, col)
-    for x in (20, 21, 22, 36, 37):
-        c.p(x, 28, mix(P, '#ef6a6a', .38))
-        c.p(x, 29, mix(P, '#ef6a6a', .25))
+    if femme:
+        for x in (20, 21, 22, 36, 37):
+            c.p(x, 28, mix(P, '#ef6a6a', .42))
+            c.p(x, 29, mix(P, '#ef6a6a', .28))
     bouche = o.get('bouche', 'sourire')
-    rouge = '#7a2430'
+    rouge = '#b0305a' if femme else '#7a2430'
 
     def lignes(rows, x0, y0):
         for j, row in enumerate(rows):
@@ -360,6 +456,9 @@ def visage(c, o):
         lignes(['..rrrrr..', '.r.....r.'], 26, 31)
     elif bouche == 'crie':
         lignes(['.rrrrrr.', 'rwwwwwwr', 'rddddddr', '.rllllr.', '..rrrr..'], 27, 30)
+    if femme and bouche in ('sourire', 'neutre', 'moue'):
+        for x in range(28, 33):
+            c.p(x, 33, '#e0607a')
 
 
 def barbe(c, o):
@@ -515,6 +614,9 @@ CHAPEAUX = {
 
 # ------------------------------------------------------------------ HABITS
 TORSE = [(22, 38), (34, 38), (40, 42), (38, 52), (37, 60), (19, 60), (18, 52), (16, 42)]
+# épaules plus larges pour l'homme, taille marquée et hanches pour la femme
+TORSES = {'h': [(21, 38), (35, 38), (41, 42), (38, 52), (37, 60), (19, 60), (18, 52), (15, 42)],
+          'f': [(23, 38), (33, 38), (39, 42), (35, 51), (38, 60), (18, 60), (21, 51), (17, 42)]}
 
 # nom, manches ('courtes' | 'longues' | 'sans'), motif
 HAUTS = {
@@ -526,8 +628,14 @@ HAUTS = {
 }
 
 
+for k_, v_ in AJ['HAUTS'].items():
+    HAUTS[k_] = (v_['n'], v_['manches'])
+
+
 def motif_haut(k, col):
     blanc = '#f4f1f8'
+    if k in AJ['HAUTS']:
+        return motif_nomme(AJ['HAUTS'][k]['motif'], col)
     if k == 'mariniere':
         return lambda x, y: blanc if y % 5 < 2 else None
     if k == 'carreaux':
@@ -561,21 +669,27 @@ def buste(c, o):
     k, col = o['haut'], o['col']
     P = o['peau']
     m = motif_haut(k, col)
+    torse = TORSES[o['genre']]
+    if k in AJ['HAUTS']:
+        a = AJ['HAUTS'][k]
+        c.piece(torse, teinte(a['base'], col, P), 4, 2, motif=m if a['base'] == 'C' else None)
+        jouer(c, a['ops'], col)
+        return
     base = col
     if k in ('costume', 'gilet'):
         base = '#f4f1f8'
     if k == 'salopette':
         base = '#f2bd47' if col != '#f2bd47' else '#e0475a'
     if k == 'debardeur':
-        c.piece(TORSE, P, 4, 2)
+        c.piece(torse, P, 4, 2)
         c.piece([(23, 38), (25, 38), (28, 45), (31, 45), (34, 39), (36, 40), (37, 60), (19, 60), (19, 40)], col, 4, 2)
         return
     if k in ('fleurs', 'soiree'):
-        c.piece(TORSE, P, 4, 2)
+        c.piece(torse, P, 4, 2)
         c.piece([(22, 39), (25, 39), (28, 43), (31, 43), (34, 39), (36, 40), (38, 52), (37, 60), (19, 60), (18, 50), (20, 41)], col, 4, 2, motif=m)
         c.piece([(19, 57), (37, 57), (37, 60), (19, 60)], sh(col, .7), 0, 0, bord=False)
         return
-    c.piece(TORSE, base, 4, 2, motif=m if base == col else None)
+    c.piece(torse, base, 4, 2, motif=m if base == col else None)
 
     def col_rond(t=None):
         c.piece([(23, 37), (34, 37), (32, 40), (28, 41), (25, 40)], t or sh(col, .72), 0, 0)
@@ -690,13 +804,55 @@ CHAUSSURES = {
     'baskets': 'Baskets', 'montantes': 'Baskets montantes', 'ville': 'Chaussures de ville', 'bottes': 'Bottes', 'pluie': 'Bottes de pluie',
     'sandales': 'Sandales', 'ballerines': 'Ballerines', 'pantoufles': 'Pantoufles lapin',
 }
-ROBES = ('robe', 'fleurs', 'soiree', 'kimono')
+BAS.update({k_: v_['n'] for k_, v_ in AJ['BAS'].items()})
+CHAUSSURES.update({k_: v_['n'] for k_, v_ in AJ['CHAUSSURES'].items()})
+ROBES = {'robe': 'jupe', 'fleurs': 'jupe', 'soiree': 'longue', 'kimono': 'longue'}
+ROBES.update({k_: v_['robe'] for k_, v_ in AJ['HAUTS'].items() if v_['robe']})
+JUPES = ('jupe', 'plissee', 'longue', 'tutu', 'mini', 'droite', 'ecossaise')
+COURTES = ('short', 'cargo', 'jupe', 'plissee', 'tutu', 'corsaire', 'bain', 'mini', 'droite', 'ecossaise')
+PIEDS_NUS = ('sandales', 'ballerines', 'tongs', 'talons')  # sans chaussettes
 
 
 def soulier(c, x, y, k, S, P):
     bord = sh(S, 1.5) if sum(rgb(S)) < 560 else '#b9b6c2'
     forme = [(x - 5, y - 5), (x + 3, y - 5), (x + 8, y - 2), (x + 9, y + 1), (x + 8, y + 2), (x - 5, y + 2)]
-    if k in ('baskets', 'montantes'):
+    if k == 'talons':
+        c.piece([(x - 3, y - 6), (x + 2, y - 6), (x + 4, y - 2), (x - 3, y - 2)], P, 1, 0)
+        c.piece([(x - 5, y - 4), (x - 1, y - 4), (x + 3, y - 2), (x + 9, y + 1), (x + 8, y + 2), (x + 2, y + 1), (x - 2, y - 1), (x - 5, y - 1)], S, 1, 1)
+        c.piece([(x - 5, y - 1), (x - 2, y - 1), (x - 3, y + 3), (x - 5, y + 3)], sh(S, .8), 0, 0)
+    elif k == 'mocassins':
+        c.piece(forme, S, 2, 1)
+        for i in range(-5, 9):
+            c.p(x + i, y + 1, sh(S, .5))
+        c.ligne((x + 1, y - 4), (x + 4, y - 1), sh(S, 1.6))
+        c.p(x + 3, y - 2, '#f8c83a')
+    elif k == 'tongs':
+        c.piece(forme, P, 2, 1)
+        for i in range(-5, 9):
+            c.p(x + i, y + 1, sh(S, .8))
+            c.p(x + i, y + 2, sh(S, .6))
+        c.ligne((x + 4, y - 3), (x, y), S)
+        c.ligne((x + 4, y - 3), (x + 7, y), S)
+    elif k == 'sabots':
+        c.piece(E(x + 2, y - 1, 8, 4.6, 2.6), S, 3, 2)
+        for a, b in ((1, -4), (4, -3), (6, -2), (3, -1)):
+            c.p(x + a, y + b, sh(S, .55))
+        c.ligne((x - 4, y - 3), (x - 1, y), sh(S, 1.4))
+    elif k == 'santiags':
+        c.piece([(x - 5, y - 13), (x + 4, y - 11), (x + 4, y - 5), (x + 7, y - 3), (x + 11, y - 1), (x + 9, y + 2), (x - 5, y + 2)], S, 3, 1)
+        c.ligne((x - 4, y - 12), (x + 3, y - 10), sh(S, 1.5))
+        c.ligne((x - 4, y - 8), (x + 1, y - 6), '#e8bd6c')
+        c.ligne((x + 1, y - 6), (x - 3, y - 4), '#e8bd6c')
+        for i in range(-5, 10):
+            c.p(x + i, y + 1, sh(S, .5))
+    elif k == 'rollers':
+        c.piece([(x - 5, y - 13), (x + 4, y - 13), (x + 4, y - 7), (x + 8, y - 5), (x + 9, y - 2), (x - 5, y - 2)], S, 3, 1)
+        c.piece([(x - 5, y - 2), (x + 9, y - 2), (x + 9, y), (x - 5, y)], '#c8ccda', 0, 0)
+        for dx in (-3, 2, 7):
+            c.piece(E(x + dx, y + 2.2, 2.4, 2.4), '#2c2a38', 1, 1)
+        for a, b in ((0, -11), (2, -10), (0, -8), (2, -7)):
+            c.p(x + a, y + b, '#f6f4ee')
+    elif k in ('baskets', 'montantes'):
         if k == 'montantes':
             c.piece([(x - 5, y - 10), (x + 4, y - 10), (x + 4, y - 4), (x - 5, y - 4)], S, 2, 1)
         c.piece(forme, S, 2, 1)
@@ -746,24 +902,35 @@ def jambes(c, o, assis):
     S, sk = o['scol'], o['chauss']
     robe = o['haut'] in ROBES
     if robe:
-        k, B = {'robe': ('jupe', o['col']), 'fleurs': ('jupe', o['col']), 'soiree': ('longue', o['col']), 'kimono': ('longue', o['col'])}[o['haut']]
-    courte = k in ('short', 'cargo', 'jupe', 'plissee', 'tutu')
-    mv = motif_haut(o['haut'], o['col']) if o['haut'] in ('fleurs', 'kimono', 'soiree') else None
+        k, B = ROBES[o['haut']], o['col']
+    courte = k in COURTES
+    mv = motif_haut(o['haut'], o['col']) if o['haut'] in ('fleurs', 'kimono', 'soiree', 'pois') else None
+    if k == 'ecossaise':
+        mv = motif_nomme('plaid', B)
     chaussette = o.get('chaussettes', '#eeecf4')
 
     def cuisse_motif(x0, x1):
-        if k == 'jean':
+        if k in ('jean', 'troue'):
             return lambda x, y: sh(B, 1.1) if x == x0 else None
         return None
     if assis:
         for i, (hx, kx) in enumerate(((32, 45), (23, 36))):
             hy, ky = 63 + (i == 0) * -2, 71 + (i == 0) * -3
-            larg = 1.6 if k == 'large' else 0
+            larg = 1.6 if k == 'large' else -1.0 if k in ('slim', 'legging') else 0
             c.piece(c.bande((hx, hy), (kx, ky), 5 + larg * .5), P if courte else B, 2, 1)
-            if k in ('short', 'cargo'):
+            if k in ('short', 'cargo', 'corsaire', 'bain'):
                 c.piece(c.bande((hx, hy), (kx - (3 if k == 'short' else 0), ky - (1.5 if k == 'short' else 0)), 5.4), B, 2, 1)
-            c.piece(c.bande((kx, ky + 1), (kx, ky + 21), 4.4 if courte else 4.8 + larg * .5, 3.6 if courte else 4.6 + larg), P if courte else B, 2, 1)
-            if courte and sk not in ('sandales', 'ballerines'):
+            bas_large = 6.6 if k == 'pattes' else 4.6 + larg
+            c.piece(c.bande((kx, ky + 1), (kx, ky + 21), 4.4 if courte else 4.8 + larg * .5, 3.6 if courte else bas_large), P if courte else B, 2, 1)
+            if k == 'corsaire':
+                c.piece(c.bande((kx, ky + 1), (kx, ky + 11), 4.9, 4.4), B, 2, 1)
+            if k == 'troue':
+                for q in ((-2, 0), (-1, 0), (0, 0), (-1, 1), (0, 9), (1, 9)):
+                    c.p(kx + q[0], ky + q[1], P)
+            if k == 'pli':
+                c.ligne((hx, hy - 2), (kx, ky - 2), sh(B, 1.35))
+                c.ligne((kx + 1, ky), (kx + 1, ky + 20), sh(B, 1.35))
+            if courte and sk not in PIEDS_NUS:
                 c.piece(c.bande((kx, ky + 17), (kx, ky + 22), 3.8), chaussette, 2, 0)
             if k == 'jogging':
                 c.ligne((hx - 1, hy - 1), (kx - 2, ky - 1), '#f4f1f8')
@@ -773,15 +940,17 @@ def jambes(c, o, assis):
         for x in (33, 22):
             if courte:
                 c.piece(c.bande((x, 70), (x, 89), 4.6, 3.6), P, 2, 1)
-                if sk not in ('sandales', 'ballerines'):
+                if sk not in PIEDS_NUS:
                     c.piece(c.bande((x, 83), (x, 89), 3.9), chaussette, 2, 0)
-            if k in ('short', 'cargo'):
-                bas_y = 76 if k == 'short' else 82
-                c.piece([(x - 6, 62), (x + 6, 62), (x + 5.5, bas_y), (x - 5.5, bas_y)], B, 3, 1)
+            if k in ('short', 'cargo', 'corsaire', 'bain'):
+                bas_y = {'short': 76, 'cargo': 82, 'corsaire': 85, 'bain': 79}[k]
+                c.piece([(x - 6, 62), (x + 6, 62), (x + 5.5, bas_y), (x - 5.5, bas_y)], B, 3, 1, motif=motif_nomme('hawai', B) if k == 'bain' else None)
                 if k == 'cargo':
                     c.piece([(x - 6, 68), (x + 1, 68), (x + 1, 76), (x - 6, 76)], sh(B, 1.1), 1, 1)
                     c.ligne((x - 5, 70), (x, 70), sh(B, .6))
-                else:
+                elif k == 'corsaire':
+                    c.ligne((x - 5, 82), (x + 4, 82), sh(B, .62))
+                elif k == 'short':
                     for q in range(-4, 3):
                         c.p(x + q, 70, sh(B, .62))
             elif not courte:
@@ -789,23 +958,44 @@ def jambes(c, o, assis):
                     c.piece([(x - 5.5, 62), (x + 5.5, 62), (x + 8, 92), (x - 8, 92)], B, 4, 1)
                 elif k == 'longue':
                     pass
+                elif k in ('slim', 'legging'):
+                    c.piece([(x - 5, 62), (x + 5, 62), (x + 3.4, 91), (x - 3.4, 91)], B, 3, 1)
+                    if k == 'legging':
+                        c.ligne((x - 2, 65), (x - 1, 88), sh(B, 1.3))
+                elif k == 'pattes':
+                    c.piece([(x - 5, 62), (x + 5, 62), (x + 4, 76), (x + 7.5, 92), (x - 7.5, 92), (x - 4, 76)], B, 4, 1)
                 else:
-                    c.piece([(x - 5.5, 62), (x + 5.5, 62), (x + 4.5, 91), (x - 4.5, 91)], B, 3, 1, motif=cuisse_motif(x - 2, x + 2))
+                    g = .7 if o['genre'] == 'f' else 0
+                    c.piece([(x - 5.5 + g, 62), (x + 5.5 - g, 62), (x + 4.5 - g, 91), (x - 4.5 + g, 91)], B, 3, 1, motif=cuisse_motif(x - 2, x + 2))
                 if k == 'jogging':
                     c.ligne((x - 3, 63), (x - 2, 88), '#f4f1f8')
                     c.piece([(x - 5, 86), (x + 5, 86), (x + 4.5, 91), (x - 4.5, 91)], sh(B, .75), 1, 0)
-                if k == 'jean':
+                if k in ('jean', 'troue'):
                     c.ligne((x - 4, 89), (x + 4, 89), sh(B, 1.4))
                     c.ligne((x - 4, 64), (x, 67), sh(B, 1.4))
+                if k == 'troue':
+                    for q in ((-3, 76), (-2, 76), (-1, 76), (0, 76), (-2, 77), (-1, 77), (1, 70), (2, 70), (0, 83), (1, 83)):
+                        c.p(x + q[0], q[1], P)
+                if k == 'pli':
+                    c.ligne((x, 64), (x, 89), sh(B, 1.35))
             soulier(c, x, 94, sk, S, P)
     # jupes et taille
-    if k in ('jupe', 'plissee', 'tutu', 'longue'):
-        if assis:
+    if k in JUPES:
+        if assis and k == 'mini':
+            c.piece([(17, 56), (37, 56), (42, 63), (41, 68), (35, 69), (29, 67), (17, 64)], B, 3, 2)
+        elif assis:
             c.piece([(17, 56), (37, 56), (43, 65), (44, 72 if k != 'longue' else 78), (37, 74 if k != 'longue' else 82), (30, 70), (17, 66)], B, 3, 2, motif=mv)
             if k == 'longue':
                 c.piece([(31, 70), (45, 68), (50, 90), (33, 93), (19, 88), (20, 66)], B, 4, 2, motif=mv)
         elif k == 'jupe':
             c.piece([(19, 58), (37, 58), (42, 77), (36, 79), (27, 80), (14, 77)], B, 4, 2, motif=mv)
+        elif k == 'mini':
+            c.piece([(19, 58), (37, 58), (40, 69), (33, 71), (24, 71), (16, 69)], B, 4, 2)
+        elif k == 'droite':
+            c.piece([(19, 58), (37, 58), (36, 81), (28, 82), (20, 81)], B, 4, 2)
+            c.ligne((30, 72), (30, 81), sh(B, .6))
+        elif k == 'ecossaise':
+            c.piece([(19, 58), (37, 58), (43, 76), (38, 79), (34, 76), (30, 80), (26, 77), (22, 80), (18, 76), (13, 77)], B, 4, 2, motif=mv)
         elif k == 'plissee':
             c.piece([(19, 58), (37, 58), (43, 76), (38, 79), (34, 76), (30, 80), (26, 77), (22, 80), (18, 76), (13, 77)], B, 4, 2)
             for x, x2 in ((22, 18), (26, 24), (30, 30), (34, 37)):
@@ -822,8 +1012,8 @@ def jambes(c, o, assis):
             c.piece([(19, 57), (37, 57), (37, 61), (19, 61)], sh(B, .8), 2, 0)
     elif not robe:
         c.piece([(18, 57), (38, 57), (39, 66), (30, 68), (27, 65), (24, 68), (17, 66)] if k != 'large' else [(18, 57), (38, 57), (40, 68), (30, 70), (27, 66), (24, 70), (16, 68)], B, 3, 1)
-        if k in ('jean', 'pantalon', 'cargo', 'short'):
-            c.piece([(19, 57), (37, 57), (37, 60), (19, 60)], '#4a3424' if k != 'jean' else sh(B, .72), 1, 0)
+        if k in ('jean', 'pantalon', 'cargo', 'short', 'slim', 'pattes', 'troue', 'pli'):
+            c.piece([(19, 57), (37, 57), (37, 60), (19, 60)], '#4a3424' if k not in ('jean', 'slim', 'troue') else sh(B, .72), 1, 0)
             for x in (28, 29, 30):
                 c.p(x, 58, '#d8dbe6')
                 c.p(x, 59, '#9aa0b4')
@@ -835,6 +1025,17 @@ def jambes(c, o, assis):
 # ------------------------------------------------------------------ ACCESSOIRES ET OBJETS
 ACCESSOIRES = {'echarpe': 'Écharpe', 'cravate': 'Cravate', 'papillon': 'Nœud papillon', 'collier': 'Collier', 'casque': 'Casque audio', 'sac': 'Sac à dos', 'cape': 'Cape', 'ailes': 'Ailes'}
 OBJETS = {'tasse': 'Tasse de chocolat', 'verre': 'Verre d’eau', 'livre': 'Livre', 'telephone': 'Téléphone', 'ballon': 'Ballon', 'bouquet': 'Bouquet', 'cadeau': 'Cadeau', 'sucette': 'Sucette', 'guitare': 'Guitare', 'portevoix': 'Porte-voix'}
+
+
+ACCESSOIRES.update({k_: v_['n'] for k_, v_ in AJ['ACCESSOIRES'].items()})
+OBJETS.update({k_: v_['n'] for k_, v_ in AJ['OBJETS'].items()})
+PRISE = {k_: v_['prise'] for k_, v_ in AJ['OBJETS'].items()}
+
+
+def parures(c, o):
+    for a in o.get('acc', ()):
+        if a in AJ['ACCESSOIRES']:
+            jouer(c, AJ['ACCESSOIRES'][a]['ops'], '#f8c83a')
 
 
 def acc_dos(c, o):
@@ -910,15 +1111,17 @@ def bras(c, o, cote, assis):
     P, col = o['peau'], o['col']
     manches = HAUTS[o['haut']][1]
     k = o['haut']
-    ep = (18, 43) if cote < 0 else (38, 43)
+    # la femme a les épaules plus étroites, l'homme plus larges
+    serre = (1.3 if o['genre'] == 'f' else -.7) * (1 if cote < 0 else -1)
+    ep = (18 + serre, 43) if cote < 0 else (38 + serre, 43)
     if assis:
         coude, main = ((14, 55), (27, 61)) if cote < 0 else ((41, 53), (40, 61))
     else:
-        coude, main = ((14, 55), (14, 66)) if cote < 0 else ((42, 55), (43, 66))
+        coude, main = ((14 + serre, 55), (14 + serre, 66)) if cote < 0 else ((42 + serre, 55), (43 + serre, 66))
     obj = o.get('main')
-    if cote < 0 and obj in ('tasse', 'verre', 'livre', 'telephone', 'cadeau'):
+    if cote < 0 and (obj in ('tasse', 'verre', 'livre', 'telephone', 'cadeau') or PRISE.get(obj) == 'poitrine'):
         coude, main = (12, 56), (21, 58)
-    if cote < 0 and obj in ('ballon', 'sucette', 'bouquet'):
+    if cote < 0 and (obj in ('ballon', 'sucette', 'bouquet') or PRISE.get(obj) == 'haut'):
         coude, main = (9, 53), (9, 46)
     if obj == 'guitare':
         coude, main = ((13, 56), (22, 60)) if cote < 0 else ((45, 53), (38, 52))
@@ -931,16 +1134,19 @@ def bras(c, o, cote, assis):
         tissu = col if k != 'gilet' else '#f4f1f8'
     if k == 'salopette':
         tissu = '#f2bd47' if col != '#f2bd47' else '#e0475a'
-    m = motif_haut(k, col) if k in ('mariniere', 'carreaux', 'kimono') else None
+    if k in AJ['HAUTS'] and AJ['HAUTS'][k]['manche']:
+        tissu = AJ['HAUTS'][k]['manche']
+    m = motif_haut(k, col) if k in ('mariniere', 'carreaux', 'kimono', 'rayuresv', 'raye', 'rugby', 'doudoune', 'pyjama', 'pois', 'hawai') else None
+    fin = .4 if o['genre'] == 'f' else 0  # bras un peu plus fins
     if manches == 'longues':
-        c.piece(c.bande(coude, main, 3.6, 3.0 if k != 'kimono' else 5.4), tissu, 2, 1, motif=m)
-        c.piece(c.bande(ep, coude, 4.6, 4.0), tissu, 2, 1, motif=m)
+        c.piece(c.bande(coude, main, 3.6 - fin, (3.0 if k != 'kimono' else 5.4) - fin), tissu, 2, 1, motif=m)
+        c.piece(c.bande(ep, coude, 4.6 - fin, 4.0 - fin), tissu, 2, 1, motif=m)
         c.piece(c.bande((main[0] + (coude[0] - main[0]) * .18, main[1] + (coude[1] - main[1]) * .18), (main[0] + (coude[0] - main[0]) * .28, main[1] + (coude[1] - main[1]) * .28), 3.6), '#f4f1f8' if k in ('costume', 'noel') else sh(tissu, .7), 0, 0, bord=False)
     else:
-        c.piece(c.bande(coude, main, 3.6, 3.0), P, 2, 1)
-        c.piece(c.bande(ep, coude, 4.4, 3.8), P if manches == 'sans' else tissu, 2, 1)
+        c.piece(c.bande(coude, main, 3.6 - fin, 3.0 - fin), P, 2, 1)
+        c.piece(c.bande(ep, coude, 4.4 - fin, 3.8 - fin), P if manches == 'sans' else tissu, 2, 1, motif=m if manches != 'sans' else None)
         if manches == 'courtes':
-            c.piece(c.bande((coude[0], coude[1] - 2), coude, 4.1), sh(tissu, 1.22), 2, 0)
+            c.piece(c.bande((coude[0], coude[1] - 2), coude, 4.1 - fin), sh(tissu, 1.22), 2, 0)
     gant(c, main[0], main[1], P)
 
 
@@ -949,7 +1155,9 @@ def objet(c, o):
     P = o['peau']
     if not k:
         return
-    if k == 'tasse':
+    if k in AJ['OBJETS']:
+        jouer(c, AJ['OBJETS'][k]['ops'], o['col'])
+    elif k == 'tasse':
         c.piece([(20, 54), (30, 54), (29, 65), (21, 65)], '#e0475a', 3, 1)
         c.piece(E(25, 54, 5, 2), '#6b3f22', 0, 0)
         c.ligne((30, 56), (33, 58), '#e0475a')
@@ -1019,22 +1227,37 @@ def objet(c, o):
 
 
 # ------------------------------------------------------------------ ASSEMBLAGE
-PEAUX = ['#ffe0c6', '#f7c8a2', '#eeb18a', '#dc9a70', '#c07f52', '#a06238', '#7c4a2c', '#57321f']
-CCOLS = [('Noir', '#2c2630'), ('Brun foncé', '#4a2c20'), ('Brun', '#6b4226'), ('Châtain', '#94603a'), ('Roux', '#c85a2c'), ('Auburn', '#8c3428'), ('Blond foncé', '#c4903c'), ('Blond', '#e8b84e'), ('Platine', '#f4e2a4'), ('Gris', '#a8a4b4'), ('Blanc', '#eceaf2'), ('Bleu', '#3f7fd0'), ('Rose', '#e86aa8'), ('Violet', '#8a5cc8'), ('Vert', '#3fa878'), ('Rouge', '#d0303c')]
-YCOLS = ['#3a2418', '#7a4a20', '#3f8f5c', '#3f6fb4', '#6a5a9a', '#808a98', '#c48a20']
-TISSUS = ['#d4434e', '#e8703c', '#f2bd47', '#8cbf45', '#3f9a62', '#3fa894', '#4a96d8', '#3f66a8', '#353f66', '#7a55b0', '#cc5f86', '#f08ab0', '#8a5a3c', '#b39a5e', '#e8e4ee', '#8a8a98', '#2e2c38']
+PEAUX, CCOLS, YCOLS, TISSUS = AJ['PEAUX'], AJ['CCOLS'], AJ['YCOLS'], AJ['TISSUS']
 REGARDS = {'normal': 'Normal', 'grand': 'Grands yeux', 'rieur': 'Rieur', 'clin': 'Clin d’œil', 'calme': 'Calme', 'coeur': 'Amoureux'}
 BOUCHES = {'sourire': 'Sourire', 'grand': 'Grand sourire', 'crie': 'Qui chante', 'surpris': 'Surpris', 'langue': 'Langue tirée', 'neutre': 'Sérieux', 'moue': 'Boudeur'}
 BARBES = {None: 'Rien', 'moustache': 'Moustache', 'bouc': 'Bouc', 'courte': 'Barbe courte', 'longue': 'Grande barbe'}
 LUNETTES = {None: 'Sans', 'rondes': 'Rondes', 'carrees': 'Carrées', 'soleil': 'De soleil', 'coeur': 'En cœur'}
 
-DEFAUT = dict(peau='#f7c8a2', cheveux='court', ccol='#6b4226', yeux='#3f6fb4', regard='normal', bouche='sourire', barbe=None, lunettes=None, lcol='#3a3f52', chapeau=None, hcol=None,
+DEFAUT = dict(genre=None, peau='#f7c8a2', cheveux='court', ccol='#6b4226', yeux='#3f6fb4', regard='normal', bouche='sourire', barbe=None, lunettes=None, lcol='#3a3f52', chapeau=None, hcol=None,
               haut='tshirt', col='#4a96d8', bas='jean', bcol='#3a5590', chauss='baskets', scol='#e8e6e0', acc=(), main=None, salut=False)
+
+
+def taille(c):
+    """la silhouette femme : le buste (la taille vient de la forme du torse)."""
+    for a, b in (((23, 47), (26, 49)), ((30, 49), (33, 47))):
+        n = int(max(abs(b[0] - a[0]), abs(b[1] - a[1]))) or 1
+        for i in range(n + 1):
+            x, y = int(a[0] + (b[0] - a[0]) * i / n + .5), int(a[1] + (b[1] - a[1]) * i / n + .5)
+            col = c.get(x, y)
+            if col[3]:
+                c.p(x, y, sh(col, .74))
+
+
+for k_, v_ in AJ['CHAPEAUX'].items():
+    CHAPEAUX[k_] = (v_['n'], _ajout(v_['ops']), v_['col'])
 
 
 def avatar(spec, pose='debout', miroir=False):
     o = dict(DEFAUT, **spec)
+    if o['genre'] not in ('h', 'f'):
+        o['genre'] = 'f' if femme_par_defaut(o) else 'h'
     c = C()
+    c.peau = o['peau']
     assis = pose == 'assis'
     nom, devant, dos, par_dessus = CHEVEUX[o['cheveux']]
     H = o['ccol']
@@ -1046,6 +1269,8 @@ def avatar(spec, pose='debout', miroir=False):
         bras(c, o, 1, assis)
     jambes(c, o, assis)
     buste(c, o)
+    if o['genre'] == 'f':
+        taille(c)
     acc_devant(c, o)
     c.piece(E(27, 23, 15, 17, 2.7), o['peau'], 3, 1, trait=mix(o['peau'], OUT, .78))
     visage(c, o)
@@ -1057,6 +1282,7 @@ def avatar(spec, pose='debout', miroir=False):
         f(c, o.get('hcol') or defaut)
     casque(c, o)
     echarpe(c, o)
+    parures(c, o)
     if par_dessus:
         par_dessus(c, H)
     bras(c, o, -1, assis)
@@ -1075,7 +1301,7 @@ def hasard(seed):
     fille = r.random() < .5
     cheveux = r.choice(['long', 'ondule', 'queue', 'haute', 'couettes', 'tresses', 'natte', 'chignon', 'chignonhaut', 'macarons', 'carre', 'carrefrange', 'milong', 'longboucle', 'frangelong', 'afro'] if fille else ['court', 'raie', 'brosse', 'cote', 'banane', 'crete', 'boucle', 'emo', 'dreads', 'couronne', 'afro', 'chauve'])
     haut = r.choice(['tshirt', 'mariniere', 'pull', 'roule', 'noel', 'carreaux', 'capuche', 'jean', 'salopette', 'robe', 'fleurs', 'soiree', 'kimono', 'chemise', 'debardeur'] if fille else ['tshirt', 'pull', 'roule', 'noel', 'chemise', 'carreaux', 'polo', 'capuche', 'costume', 'cuir', 'gilet', 'maillot', 'salopette', 'jean', 'mariniere'])
-    o = dict(peau=r.choice(PEAUX), cheveux=cheveux, ccol=r.choice(CCOLS[:11] * 3 + CCOLS[11:])[1], yeux=r.choice(YCOLS), haut=haut, col=r.choice(TISSUS),
+    o = dict(genre='f' if fille else 'h', peau=r.choice(PEAUX), cheveux=cheveux, ccol=r.choice(CCOLS[:11] * 3 + CCOLS[11:])[1], yeux=r.choice(YCOLS), haut=haut, col=r.choice(TISSUS),
              bas=r.choice(['jupe', 'plissee', 'longue', 'jean', 'large', 'tutu', 'pantalon'] if fille else ['jean', 'pantalon', 'jogging', 'short', 'cargo', 'large']), bcol=r.choice(TISSUS),
              chauss=r.choice(list(CHAUSSURES)), scol=r.choice(TISSUS), regard=r.choice(['normal'] * 5 + list(REGARDS)), bouche=r.choice(['sourire'] * 5 + list(BOUCHES)))
     if r.random() < .25:
@@ -1092,9 +1318,9 @@ def hasard(seed):
 
 
 FAMILLE = {
-    'Maxime': dict(peau='#f7c8a2', cheveux='court', ccol='#6b4226', haut='pull', col='#3f66a8', bas='jean', bcol='#353f66'),
-    'Julie': dict(peau='#f7c8a2', cheveux='long', ccol='#e8b84e', yeux='#3f8f5c', haut='pull', col='#3fa894', bas='jupe', bcol='#7a55b0', chauss='ballerines', scol='#b0485a'),
-    'Moumoune': dict(peau='#eeb18a', cheveux='chignon', ccol='#eceaf2', yeux='#6a5a9a', lunettes='rondes', lcol='#8a5a34', haut='roule', col='#cc5f86', bas='longue', bcol='#5d4a82', chauss='ville', scol='#8a5068'),
-    'Papy Jac': dict(peau='#eeb18a', cheveux='couronne', ccol='#eceaf2', lunettes='carrees', barbe='moustache', haut='gilet', col='#4f9155', bas='pantalon', bcol='#8a6a44', chauss='ville', scol='#6a4228'),
-    'Scout': dict(peau='#dc9a70', cheveux='court', ccol='#5e3620', yeux='#3f86cc', bouche='crie', chapeau='casquette', hcol='#b9a066', haut='chemise', col='#b39a5e', bas='short', bcol='#64632f', chauss='baskets', scol='#6d7034', main='portevoix'),
+    'Maxime': dict(genre='h', peau='#f7c8a2', cheveux='court', ccol='#6b4226', haut='pull', col='#3f66a8', bas='jean', bcol='#353f66'),
+    'Julie': dict(genre='f', peau='#f7c8a2', cheveux='long', ccol='#e8b84e', yeux='#3f8f5c', haut='pull', col='#3fa894', bas='jupe', bcol='#7a55b0', chauss='ballerines', scol='#b0485a'),
+    'Moumoune': dict(genre='f', peau='#eeb18a', cheveux='chignon', ccol='#eceaf2', yeux='#6a5a9a', lunettes='rondes', lcol='#8a5a34', haut='roule', col='#cc5f86', bas='longue', bcol='#5d4a82', chauss='ville', scol='#8a5068'),
+    'Papy Jac': dict(genre='h', peau='#eeb18a', cheveux='couronne', ccol='#eceaf2', lunettes='carrees', barbe='moustache', haut='gilet', col='#4f9155', bas='pantalon', bcol='#8a6a44', chauss='ville', scol='#6a4228'),
+    'Scout': dict(genre='h', peau='#dc9a70', cheveux='court', ccol='#5e3620', yeux='#3f86cc', bouche='crie', chapeau='casquette', hcol='#b9a066', haut='chemise', col='#b39a5e', bas='short', bcol='#64632f', chauss='baskets', scol='#6d7034', main='portevoix'),
 }
