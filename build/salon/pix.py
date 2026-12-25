@@ -211,6 +211,9 @@ def tour(l, cu, cv, profil, col, f=None):
                 if f:
                     ton = f(k, z, ton)
                 ys = OY + (iv[0] / 2 - z), OY + (iv[1] / 2 - z)
+                # tout le disque, pas seulement son bord : sinon un objet qui se resserre laisse des trous
+                for y in range(floor(ys[0] + .5), floor(ys[1] - .5)):
+                    l.p(x, y, ton)
                 if dern:
                     for y in range(floor(ys[0] + .5), floor(ys[1] + .5)):
                         l.p(x, y, sh(col, 1.16))

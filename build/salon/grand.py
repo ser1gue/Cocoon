@@ -540,7 +540,7 @@ def aquarium(u0, u1, v0, v1):
     boite(u0, u1, v0, v1, 0, 34, '#7e4a25', r=2)
     boite(u0 + 1, u1 - 1, v0 + 1, v1 - 1, 34, 37, '#3a3f52')
     l = neuf()
-    z0, z1 = 36, 82
+    z0, z1 = 36, 70
 
     def eau(a, z, cote):
         if z > z1 - 5:
@@ -552,7 +552,7 @@ def aquarium(u0, u1, v0, v1):
             return rgb('#e8f8ff')
         if (a + z) % 37 < 3:
             return sh(c, 1.18)
-        for k, (pa, pz, col) in enumerate(((18, 62, '#ff9a2e'), (46, 52, '#ffd34a'), (70, 66, '#ff6a7a'), (84, 48, '#ff9a2e'), (30, 49, '#8ad86a'))):
+        for k, (pa, pz, col) in enumerate(((14, 58, '#ff9a2e'), (30, 50, '#ffd34a'), (42, 61, '#ff6a7a'))):
             if cote:
                 d = a - (v0 + pa)
                 if (d / 6.5) ** 2 + ((z - pz) / 4) ** 2 < 1:
@@ -720,9 +720,9 @@ PLACES = [
     ('Canapé bleu, gauche', 206, 180, 44), ('Canapé bleu, milieu', 206, 222, 44), ('Canapé bleu, droite', 206, 264, 44),
     ('Canapé rouge, gauche', 306, 146, 44), ('Canapé rouge, milieu', 345, 146, 44), ('Canapé rouge, droite', 384, 146, 44),
     ('Fauteuil', 400, 238, 44), ('Devant la cheminée', 342, 78, 22), ('Près du sapin', 440, 120, 22), ('Devant l’aquarium', 424, 300, 22),
-    ('Au baby-foot', 312, 338, 56), ('Table à manger, gauche', 114, 344, 46), ('Table à manger, milieu', 148, 344, 46), ('Table à manger, droite', 182, 344, 46),
+    ('Au baby-foot', 312, 338, 56), ('Table à manger, gauche', 138, 356, 46), ('Table à manger, milieu', 172, 356, 46), ('Table à manger, droite', 206, 356, 46),
     ('Au bar', 106, 176, 22), ('À la fontaine d’eau', 112, 270, 22), ('Près du piano', 252, 70, 22),
-    ('Étage : banc de lecture', 54, 106, MZ + 40), ('Étage : pouf rouge', 84, 210, MZ + 34), ('Étage : pouf vert', 56, 264, MZ + 34),
+    ('Étage : canapé', 38, 111, MZ + 40), ('Étage : pouf rouge', 84, 210, MZ + 34), ('Étage : pouf vert', 56, 264, MZ + 34),
     ('Étage : au balcon', 108, 160, MZ + 22), ('Étage : au bureau', 196, 66, MZ + 22), ('Étage : à la longue-vue', 244, 82, MZ + 22),
 ]
 
@@ -737,17 +737,18 @@ def dessiner(avec_gens=True):
     # ombre sous l'étage, puis tapis et ombres des meubles
     ombrer(lambda u, v: (u < 124 and v < 300) or v < 110, 0, (.8, .76, .86), (0, 270, 0, 300))
     tapis(232, 430, 170, 340)
-    tapis(86, 224, 318, 426, '#3f7f70', '#2a5448', '#c4704a', 1.2)
-    for z in ((172, 228, 150, 300), (270, 420, 112, 168), (368, 434, 212, 268), (262, 338, 206, 268), (446, 478, 170, 256), (312, 396, 352, 398), (100, 214, 366, 410), (60, 88, 120, 240)):
+    tapis(110, 248, 342, 438, '#3f7f70', '#2a5448', '#c4704a', 1.2)
+    for z in ((172, 228, 150, 300), (270, 420, 112, 168), (368, 434, 212, 268), (262, 338, 206, 268), (446, 478, 170, 256), (312, 396, 352, 398), (124, 238, 390, 434), (60, 88, 120, 240)):
         ombre(*z)
+    lueur()
     # murs : fenêtres, cadres, guirlande
     haute_fenetre(272, 308, 40, 208, True)
     rideau(258, 270, 34, 216)
     rideau(310, 322, 34, 216)
     boite(254, 326, 6, 10, 215, 219, '#d9a84a')
     haute_fenetre(448, 476, 50, 184)
-    tableau('v', 1, 160, 204, MZ + 56, MZ + 98, soleil)
-    tableau('v', 1, 214, 244, MZ + 62, MZ + 94, coeur)
+    tableau('v', 1, 140, 180, MZ + 58, MZ + 98, soleil)
+    tableau('v', 1, 228, 254, MZ + 66, MZ + 96, coeur)
     tableau('u', 1, 206, 240, MZ + 50, MZ + 92, famille_photo)
     tableau('u', 1, 252, 292, MZ + 56, MZ + 88, montagne)
     l = neuf()
@@ -762,9 +763,9 @@ def dessiner(avec_gens=True):
     fond.alpha_composite(l.im)
     cheminee()
     # -------- sous l'étage
-    piano(172, 4)
+    piano(172, 66)
     if avec_gens:
-        debout(hasard(31), 252, 70)
+        debout(hasard(31), 266, 90)
     # coin bar
     boite(58, 84, 120, 240, 0, 40, '#7e4a25', r=2)
     boite(55, 89, 116, 244, 40, 46, '#e8dccb', r=3)
@@ -777,13 +778,13 @@ def dessiner(avec_gens=True):
     if avec_gens:
         debout(hasard(5), 106, 178, 0, True)
     # fontaine à eau
-    boite(82, 104, 254, 278, 0, 40, '#eef0f8', r=3)
-    boite(103, 106, 259, 273, 24, 32, '#8a90a8')
-    for v, col in ((262, '#4a96d8'), (270, '#e0475a')):
-        boite(104, 108, v - 2, v + 1, 33, 37, col)
-    toit(93, 266, 40, [(0, 6), (3, 12), (24, 12), (29, 6)], '#8fd0f5', lambda k, z, c: rgb('#5ab4ea') if z < 58 and -.4 < k < .75 else c, (50, 84, 120))
+    boite(60, 82, 250, 274, 0, 40, '#eef0f8', r=3)
+    boite(81, 84, 255, 269, 24, 32, '#8a90a8')
+    for v, col in ((258, '#4a96d8'), (266, '#e0475a')):
+        boite(82, 86, v - 2, v + 1, 33, 37, col)
+    toit(71, 262, 40, [(0, 6), (3, 12), (24, 12), (29, 6)], '#8fd0f5', lambda k, z, c: rgb('#5ab4ea') if z < 58 and -.4 < k < .75 else c, (50, 84, 120))
     if avec_gens:
-        debout(hasard(40), 114, 290, 0, False)
+        debout(hasard(40), 108, 274, 0, False)
     # -------- poteaux et plancher de l'étage
     for u, v in ((115, 100), (50, 290)):
         boite(u, u + 9, v, v + 9, 0, MZ - 10, '#8a5530')
@@ -792,18 +793,18 @@ def dessiner(avec_gens=True):
     def sol_etage(u, v):
         return parquet(v, u)
     top(l, MZ, 0, 124, 0, 300, sol_etage)
-    top(l, MZ, 124, 270, 0, 110, sol_etage)
+    top(l, MZ, 124, 250, 0, 110, sol_etage)
     bord = lambda a, z: rgb('#e8c890') if z >= MZ - 3 else rgb('#8a5530') if z >= MZ - 8 else rgb('#5c3418')
     fv(l, 300, 0, 124, MZ - 11, MZ, bord)
     fu(l, 124, 110, 300, MZ - 11, MZ, lambda a, z: sh(bord(a, z), .82))
-    fv(l, 110, 124, 270, MZ - 11, MZ, bord)
-    fu(l, 270, 0, 110, MZ - 11, MZ, lambda a, z: sh(bord(a, z), .82))
+    fv(l, 110, 124, 250, MZ - 11, MZ, bord)
+    fu(l, 250, 0, 110, MZ - 11, MZ, lambda a, z: sh(bord(a, z), .82))
     poser(l)
-    ombrer(lambda u, v: u < 6 or v < 6, MZ, (.82, .79, .87), (0, 270, 0, 300))
+    ombrer(lambda u, v: u < 6 or v < 6, MZ, (.82, .79, .87), (0, 250, 0, 300))
     tapis(30, 114, 164, 286, '#7a55b0', '#4a3470', '#3f8f8a', MZ + 1)
     # -------- à l'étage
-    etageres(0, 20, 92, MZ, 86)
-    etageres(0, 124, 196, MZ, 86)
+    etageres(0, 30, 74, MZ, 86)
+    etageres(0, 172, 202, MZ, 86)
     boite(166, 240, 6, 40, MZ + 30, MZ + 36, '#a5673a', r=2)
     for u in (170, 232):
         boite(u, u + 5, 10, 36, MZ, MZ + 30, '#7e4a25')
@@ -812,46 +813,35 @@ def dessiner(avec_gens=True):
     fv(l, 14.5, 191, 219, MZ + 40, MZ + 61, lambda u, z: rgb('#ffe27a') if hypot(u - 212, z - MZ - 56) < 4 else rgb('#5fae58') if z < MZ + 47 + 4 * sin(u / 6) else rgb('#8fd0f5'))
     fond.alpha_composite(l.im)
     tasse(234, 28, MZ + 36, '#f2bd47')
-    lampadaire(160, 20, MZ, 74)
-    plante(258, 18, 9, 20, .7, '#e9dfc4', 5, z=MZ)
+    lampadaire(122, 18, MZ, 74)
     # longue-vue
     for du, dv in ((-10, -6), (10, -4), (0, 10)):
         l = neuf()
-        ligne(l, P(250, 40, MZ + 40), P(250 + du, 40 + dv, MZ), '#7a4a28')
-        ligne(l, (P(250, 40, MZ + 40)[0] + 1, P(250, 40, MZ + 40)[1]), (P(250 + du, 40 + dv, MZ)[0] + 1, P(250 + du, 40 + dv, MZ)[1]), '#5a3418')
+        ligne(l, P(150, 72, MZ + 40), P(150 + du, 72 + dv, MZ), '#7a4a28')
+        ligne(l, (P(150, 72, MZ + 40)[0] + 1, P(150, 72, MZ + 40)[1]), (P(150 + du, 72 + dv, MZ)[0] + 1, P(150 + du, 72 + dv, MZ)[1]), '#5a3418')
         poser(l)
     l = neuf()
-    x, y = P(250, 40, MZ + 44)
+    x, y = P(150, 72, MZ + 44)
     piece(l, [(x - 14, y + 2), (x + 18, y - 17), (x + 24, y - 8), (x - 9, y + 9)], '#d9a84a', 3, 2)
     piece(l, [(x + 15, y - 17), (x + 22, y - 21), (x + 29, y - 9), (x + 22, y - 5)], '#8a6a30', 2, 1)
     poser(l)
     if avec_gens:
-        debout(hasard(8), 244, 82, MZ)
-        debout(hasard(11), 196, 66, MZ, True)
-    # banc de lecture
-    canape_u(16, 70, 140, '#3f8f6a', [g(FAMILLE['Papy Jac'])], MZ) if False else None
-    boite(24, 34, 70, 142, MZ, MZ + 56, '#8a5530', r=3)
-    boite(32, 72, 70, 142, MZ + 16, MZ + 24, '#8a5530', r=2)
-    for u, v in ((36, 74), (64, 74), (36, 134), (64, 134)):
-        boite(u, u + 5, v, v + 5, MZ, MZ + 16, '#5a3820')
-    boite(34, 70, 72, 140, MZ + 23, MZ + 29, '#f2bd47', r=4)
-    boite(33, 41, 76, 100, MZ + 29, MZ + 48, '#d4545a', r=4)
-    boite(33, 41, 114, 138, MZ + 29, MZ + 48, '#4a96d8', r=4)
+        debout(hasard(8), 124, 88, MZ)
+        debout(hasard(11), 198, 68, MZ, True)
+    # canapé de lecture, dos au mur
+    canape_u(4, 82, 168, '#3f8f6a', [g(hasard(3)), None], MZ)
+    lampadaire(34, 10, MZ, 70)
     if avec_gens:
-        assis(hasard(3), 56, 106, MZ + 29, 'u')
-    lampadaire(20, 150, MZ, 70)
-    if avec_gens:
-        debout(hasard(16), 108, 162, MZ)
+        debout(hasard(16), 104, 120, MZ)
     pouf(84, 210, '#d4545a', g(FAMILLE['Julie']), MZ)
-    cyl(100, 246, 4, MZ, MZ + 18, '#7e4a25')
-    cyl(100, 246, 14, MZ + 18, MZ + 23, '#c98a4f')
-    tasse(96, 242, MZ + 23)
-    verre(106, 250, MZ + 23)
+    cyl(96, 262, 4, MZ, MZ + 18, '#7e4a25')
+    cyl(96, 262, 14, MZ + 18, MZ + 23, '#c98a4f')
+    tasse(92, 258, MZ + 23)
+    verre(102, 266, MZ + 23)
     pouf(56, 264, '#3fa25c', None, MZ)
-    plante(16, 284, 10, 20, .75, '#c96f46', 8, z=MZ)
     # garde-corps
-    rambarde((267, 6), (267, 106), MZ)
-    rambarde((126, 107), (266, 107), MZ)
+    rambarde((247, 6), (247, 106), MZ)
+    rambarde((126, 107), (246, 107), MZ)
     rambarde((121, 112), (121, 296), MZ)
     rambarde((64, 297), (120, 297), MZ)
     escalier()
@@ -861,12 +851,12 @@ def dessiner(avec_gens=True):
     if avec_gens:
         debout(dict(hasard(21), acc=()), 342, 78, 9, True, False)
     canape_v(270, 420, 112, '#b8424a', [g(FAMILLE['Julie'] and hasard(2)), None, g(FAMILLE['Papy Jac'])])
-    sapin(462, 62)
-    cadeau(440, 94, 18, 14, ('#3f66a8', '#ffd34a'))
-    cadeau(465, 104, 13, 12, ('#c4453f', '#f4f1f8'))
-    cadeau(438, 70, 13, 10, ('#3f8f5c', '#e0475a'))
+    sapin(462, 34, 1.3)
+    cadeau(462, 56, 13, 10, ('#3f8f5c', '#e0475a'))
+    cadeau(446, 66, 17, 13, ('#3f66a8', '#ffd34a'))
+    cadeau(466, 76, 12, 11, ('#c4453f', '#f4f1f8'))
     canape_u(172, 150, 300, '#4a7fb5', [g(hasard(9)), g(FAMILLE['Maxime']), None])
-    chat(246, 186) if avec_gens else chat(246, 186)
+    chat(250, 306)
     table(264, 338, 208, 268, 28)
     carafe(282, 226, 28)
     verre(298, 246, 28)
@@ -874,29 +864,27 @@ def dessiner(avec_gens=True):
     fruits(318, 232, 28)
     boite(296, 316, 252, 264, 28, 32, '#3f66a8')
     if avec_gens:
-        debout(hasard(12), 440, 122, 0, True)
+        debout(hasard(12), 446, 104, 0, True)
     fauteuil_v(366, 214, '#d98b3c', g(hasard(1)))
-    aquarium(446, 478, 170, 256)
+    aquarium(452, 478, 194, 250)
     if avec_gens:
         debout(hasard(26), 424, 302, 0, False)
         debout(FAMILLE['Scout'], 260, 330)
         debout(hasard(17), 312, 338)
     babyfoot(318, 352)
     # table à manger
-    chaise_v(101, 318, g(hasard(14)))
-    chaise_v(135, 318, g(FAMILLE['Moumoune']))
-    chaise_v(169, 318, None)
-    table(98, 214, 364, 410, 36)
-    carafe(154, 386, 36)
-    verre(132, 378, 36)
-    verre(176, 394, 36)
-    fruits(196, 384, 36)
-    tasse(112, 396, 36, '#3f66a8')
-    toit(118, 378, 36, [(0, 7), (2, 9), (3, 9)], '#f4f0e8')
-    plante(262, 424, 14, 30, 1.05, '#c96f46', 4)
+    chaise_v(125, 342, g(hasard(14)))
+    chaise_v(159, 342, g(FAMILLE['Moumoune']))
+    chaise_v(193, 342, None)
+    table(122, 238, 388, 434, 36)
+    carafe(178, 410, 36)
+    verre(156, 402, 36)
+    verre(200, 418, 36)
+    fruits(220, 408, 36)
+    tasse(136, 420, 36, '#3f66a8')
+    toit(142, 402, 36, [(0, 7), (2, 9), (3, 9)], '#f4f0e8')
     plante(460, 420, 14, 30, 1.15, '#4f9d8c', 7)
     plante(462, 330, 11, 22, .7, '#e9dfc4', 9)
-    lueur()
     return fond
 
 
@@ -920,7 +908,7 @@ def lueur():
             if not (33 <= v < V and 0 <= u < U):
                 continue
             d = hypot((u - 376) * .85, v - 40)
-            f = .2 if d < 46 else .11 if d < 80 or (d < 94 and (x + y) % 2) else 0
+            f = .2 * min(1, max(0, (130 - d) / 90))
             if f:
                 r, g, b, a = px[x, y]
                 px[x, y] = (min(255, int(r + 255 * f * .75)), min(255, int(g + 130 * f * .75)), int(b * (1 - f * .2)), a)
