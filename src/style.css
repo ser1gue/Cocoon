@@ -632,7 +632,7 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: tex
 .carte-annonce .texte { flex: 1; }
 .carte-annonce .etq { margin: 0; color: #e8b652; letter-spacing: .18em; }
 .carte-annonce .neuf { background: none; border: 1px solid #e8b65280; color: #e8b652; }
-.carte-annonce .gros { font-size: 19px; }
+.carte-annonce .gros { font-size: 19px; line-height: 26px; max-height: 78px; }
 .carte-annonce.a-ajouter { background: none; color: var(--doux); }
 .carte-annonce .de { flex: none; display: flex; align-items: center; gap: 9px; color: var(--doux); font-size: 12px; font-weight: 700; line-height: 1.3; }
 .carte-annonce .de p span { display: block; }
