@@ -1815,7 +1815,8 @@ function helpPage() {
       li('reactions', 'Sous un message, le petit visage ☺ permet de réagir sans écrire.'),
       li('repondre', '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.'),
       li('annonce', '«\u00a0Annonce\u00a0», en haut de l’accueil, est le message important de la famille.'),
-      fixe('Sondage : touchez votre choix, sur l’accueil ou dans le salon général, puis confirmez. Le vote est secret, et les pourcentages s’affichent à partir de 3 votes.'),
+      li('chercher', '«\u00a0Chercher\u00a0», en haut d’une discussion, retrouve un mot dans tous les messages, même anciens.'),
+      fixe('Sondage : «\u00a0Sondage +\u00a0», sur l’accueil, pose une question à toute la famille. Pour répondre, touchez votre choix puis confirmez. Le vote est secret et définitif, et les pourcentages s’affichent à partir de 3 votes.'),
       fixe('Personne ne voit si vous avez lu un message.'),
       li('absent', 'Sous la photo d’une personne absente, on lit sa dernière connexion.'),
       li('bots', 'Des bots écrivent parfois dans le salon général : bon appétit, rappel, nouveau sondage.'),
@@ -1825,6 +1826,13 @@ function helpPage() {
       li('groupes', 'Pour parler à plusieurs, cliquez sur «\u00a0Créer\u00a0» à côté de «\u00a0Groupes\u00a0». Seuls les participants voient le groupe.'),
       li('entree', 'La touche Entrée envoie le message. Maj + Entrée passe à la ligne.'),
       li('supprimer', 'Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0».')),
+    part('avatars', 'Les avatars et le salon',
+      li('avatar', 'Chacun a son personnage. Pour le changer, ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon avatar\u00a0». Sans photo de profil, c’est lui qui vous représente.'),
+      li('piece', 'Dans le salon général, les personnes connectées sont dans la pièce. Le bouton «\u00a0Place\u00a0» permet de choisir où vous mettre.'),
+      li('bulles', 'Ce que quelqu’un écrit apparaît un instant au-dessus de son personnage.')),
+    part('grands-jours', 'Les grands jours et les urgences',
+      li('anniversaires', 'Le jour d’un anniversaire ou d’une fête du prénom, Cocoon le rappelle à toute la famille.'),
+      li('urgence', '«\u00a0Urgence\u00a0», tout en bas du Menu, affiche les numéros de secours et les coordonnées de la famille.')),
     part('vocal', 'Le vocal',
       li('vocal-envoyer', 'Dans une discussion, cliquez sur «\u00a0Vocal\u00a0», parlez, puis «\u00a0Envoyer le vocal\u00a0». Deux minutes au maximum.'),
       li('vocal-ecouter', 'Pour écouter un message vocal, cliquez sur le triangle.'),
@@ -1855,7 +1863,7 @@ function helpPage() {
       li('sons', 'Un son et une pastille rouge signalent un message privé, un nouveau sondage (son plus fort) ou une annonce importante, tant que le logiciel est ouvert, même réduit. Rien pour les autres messages du salon général ni les groupes.'),
       li('manquee', 'Une annonce envoyée pendant que votre logiciel était fermé est signalée à son ouverture.'),
       li('silence', 'En mode «\u00a0Ne pas déranger\u00a0», aucun son.')),
-    h('p', { class: 'doux petit' }, `Cocoon, version ${config.version}. Drapeaux des smileys : Twemoji (licence CC-BY 4.0).`));
+    h('p', { class: 'doux petit' }, `Cocoon ${config.nomVersion} (version ${config.version}). Drapeaux des smileys : Twemoji (licence CC-BY 4.0).`));
 }
 
 /* ---------- Administration ---------- */
@@ -1893,13 +1901,15 @@ function adminPage() {
       h('div', {}, [...S.people.values()].sort(byName).map((p) => h('div', { class: 'gestion' }, avatar(p, 'mini'), h('span', { class: 'nom' }, fullName(p) + (p.id === S.me ? ' (vous)' : '')),
         ...(p.id === S.me ? [] : [h('button', { class: 'lien', onclick: () => reset(p) }, 'Mot de passe provisoire'), h('button', { class: 'lien danger', onclick: () => remove(p) }, 'Retirer')]))))),
     h('section', { class: 'bloc aide' }, h('h3', {}, 'Mode d’emploi'), h('ol', {},
-      ["Inviter quelqu'un : envoyez-lui le lien de téléchargement et le code familial. La personne s’inscrit avec son e-mail ou son numéro de téléphone, son nom et un mot de passe.",
+      ["Inviter quelqu'un : envoyez-lui le lien de téléchargement et le code familial. La personne s’inscrit avec son e-mail ou son numéro de téléphone, son nom, sa date de naissance et un mot de passe, puis crée son avatar.",
         "Après son inscription, cliquez sur «\u00a0Accepter\u00a0» (bandeau «\u00a0À valider\u00a0» sur l'accueil). Avant cela, elle ne voit rien.",
         "Mot de passe oublié : cliquez sur «\u00a0Mot de passe provisoire\u00a0» à côté de son nom et transmettez-lui le résultat.",
         "Prévenir toute la famille : écrivez une annonce et cochez «\u00a0Envoyer une notification\u00a0».",
         "Retirer quelqu'un : cliquez sur «\u00a0Retirer\u00a0», puis changez le code familial.",
         "Si le code circule en dehors de la famille : cliquez sur «\u00a0Changer le code\u00a0».",
         "Dans le salon général, vous pouvez supprimer le message de n'importe qui.",
+        "Sondages : toute la famille peut en lancer. Vous seul pouvez les modifier, les terminer ou les supprimer. Changer les choix remet les votes à zéro.",
+        "Fêtes des prénoms : pour que le robot les souhaite, cochez la case «\u00a0Fêtes des prénoms\u00a0» dans les réglages ci-dessus.",
         "Corriger un texte, une fiche, une photo ou un message : « Menu », puis « Mode édition », et cliquez sur le crayon.",
         "Ajouter un message automatique : « Menu », puis « Créer un bot ».",
         "Vous ne lisez pas les conversations privées des autres."].map((t) => h('li', {}, t)))));
@@ -1940,7 +1950,7 @@ function settingsForm() {
     const [medaillon, symbole] = String(f.get('medaillon')).split(':');
     // Les textes et l'image changés en mode édition sont gardés.
     await store({ ...S.settings, title: f.get('title').trim(), soustitre: f.get('soustitre').trim(), salon: f.get('salon').trim(), accent: f.get('accent'), fond: f.get('fond'),
-      police: f.get('police'), taille: f.get('taille'), medaillon, symbole: symbole || setting('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage'),
+      police: f.get('police'), taille: f.get('taille'), medaillon, symbole: symbole || setting('symbole'), logo: picture, reseaux: f.getAll('reseaux'), demarrage: f.has('demarrage'), fetes: f.has('fetes'),
       ...nouvelleAnnonce(f.get('annonce').trim(), f.has('notifier')) });
   }, err); } },
   h('h3', {}, 'Textes'),
@@ -1957,10 +1967,12 @@ function settingsForm() {
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show('cocon'); } }, 'Retirer mon image')),
   h('h3', {}, 'Démarrage'),
   h('div', { class: 'options' }, option('checkbox', 'demarrage', 'oui', setting('demarrage'), 'Ouvrir le logiciel quand l’ordinateur s’allume')),
+  h('h3', {}, 'Fêtes des prénoms'),
+  h('div', { class: 'options' }, option('checkbox', 'fetes', 'oui', S.settings?.fetes === true, 'Le robot souhaite la bonne fête dans le salon général, à 9 h')),
   h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
   h('div', { class: 'options' }, RESEAUX.map(([k, label]) => option('checkbox', 'reseaux', k, setting('reseaux').includes(k), label))),
   err, h('div', { class: 'rang' }, save,
-    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille, logo et textes modifiés reprendront leur apparence de départ.', 'Revenir', async () => { await store({ salon: DEFAUTS.salon }); closeDialog(); }) }, 'Réglages d’origine')));
+    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille, logo et textes modifiés reprendront leur apparence de départ.', 'Revenir', async () => { await store({ salon: DEFAUTS.salon, fetes: S.settings.fetes === true }); closeDialog(); }) }, 'Réglages d’origine')));
   return form;
 }
 async function squareLogo(file, max = 55000) {

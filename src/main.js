@@ -5,6 +5,8 @@ const { pathToFileURL } = require('url');
 
 const ROOT = __dirname;
 const { url: SERVER, key: KEY } = require('./config.json');
+// Le nom donné à cette version (« A.0 »), à côté du numéro qui sert aux mises à jour.
+const { nomVersion } = require('../package.json');
 // Avant la 1.6, le logiciel s'appelait « Logiciel Familial ». On garde ce dossier de données pour que
 // personne n'ait à se reconnecter après la mise à jour.
 const data = (!app.isPackaged && process.env.FAMILLE_DATA) || path.join(app.getPath('appData'), 'Logiciel Familial');
@@ -96,7 +98,7 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
       done(['notifications', 'clipboard-sanitized-write'].includes(permission)
         || (permission === 'media' && details.mediaTypes?.length > 0 && details.mediaTypes.every((t) => t === 'audio'))));
 
-    ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion() }; });
+    ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion(), nomVersion }; });
     // Pastille sur l'icône : chiffre du Dock sur Mac, petite image rouge sur Windows.
     ipcMain.on('unread', (_e, count, quiet, dot) => {
       const n = Number(count) || 0;
