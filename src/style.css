@@ -274,7 +274,10 @@ button.barre:not(:disabled):hover { border-color: var(--accent); background: #ff
 .salon .dit b { color: var(--accent); }
 .salon .dit.neuf { font-weight: 800; color: #fff; }
 .salon .bouton { min-height: 40px; font-size: 15px; white-space: normal; }
-.salon .vocal-salon { margin-top: 8px; }
+.salon-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-top: 8px; }
+.salon-actions .bouton { padding-inline: 8px; }
+.salon .sondage-plus { white-space: nowrap; background: transparent; border: 2px solid var(--accent); color: var(--accent); }
+.salon .sondage-plus:hover { background: var(--teinte); }
 .vocal-salon.actif { box-shadow: 0 0 0 4px var(--vert); }
 .qui-parle:empty { display: none; }
 @media (max-width: 960px) {
@@ -688,3 +691,28 @@ dialog .entree.urgence { width: 100%; }
 .copier { flex: none; padding: 4px 12px; border-radius: 8px; border: 1px solid #ffffff26; font-size: 12px; font-weight: 700; }
 .copier:hover { background: var(--survol); }
 @media (max-width: 920px) { .urg-liste { grid-template-columns: 1fr; } .urg-secours { grid-template-columns: repeat(2, 1fr); } }
+
+/* Sondage après le vote : des lignes à lire, plus rien à toucher. */
+.sondage-carte .a-vote { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--vert); font-weight: 800; }
+.resultats-sondage { list-style: none; margin: 0; padding: 0; }
+.resultats-sondage li { position: relative; isolation: isolate; display: flex; gap: 12px; padding: 7px 2px; font-weight: 700; overflow-wrap: anywhere; }
+.resultats-sondage li + li { border-top: 1px solid var(--ligne); }
+.resultats-sondage .voix { margin-left: auto; white-space: nowrap; }
+.resultats-sondage .jauge { position: absolute; z-index: -1; left: 0; bottom: -1px; height: 3px; border-radius: 3px; background: var(--accent); }
+.gerer-sondage { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.gerer-sondage .lien { display: inline-flex; align-items: center; gap: 6px; }
+.carte-sondage .barre-lue { display: flex; gap: 6px; max-width: 220px; font-size: 13px; font-weight: 700; color: var(--doux); }
+.carte-sondage .barre-lue .nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carte-sondage .barre-lue + .barre-lue::before { content: '·'; margin-right: 0; }
+
+/* La loupe : chercher dans les messages. */
+.tete .bouton-chercher { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 1220px) { .tete .bouton-chercher .libelle { display: none; } }
+.recherche input { width: 100%; }
+.trouves-info { margin: 0; }
+.trouves { display: grid; gap: 6px; max-height: min(52vh, 420px); overflow: auto; }
+.trouve { display: grid; gap: 3px; min-width: 0; text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--ligne); background: #ffffff08; }
+.trouve:hover { border-color: var(--accent); background: #ffffff14; }
+.trouve .qui { display: flex; justify-content: space-between; gap: 12px; }
+.trouve .quoi { overflow-wrap: anywhere; line-height: 1.4; }
+.trouve mark { background: var(--accent); color: var(--sur-accent); border-radius: 3px; padding: 0 2px; }

@@ -95,6 +95,7 @@ function glyph(name) {
     lien: 'M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5',
     alerte: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16v.01',
     barres: 'M5 20V11M12 20V4M19 20v-6',
+    loupe: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM16 16l4.5 4.5',
     corbeille: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
     sortie: 'M10 4H5v16h5M15 8l4 4-4 4M9 12h10',
     arobase: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM16 8v5.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-4 7.5',
@@ -1172,6 +1173,7 @@ function renderHead() {
   head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, ico('bulles'), mot('chat.conversations', 'Conversations'), badge(autres))),
     h('div', { class: `qui ${general ? 'salon-general' : ''}` }, here.length ? herePile(here) : convIcon(c), h('div', {}, h('h2', general ? { 'data-edit': 'reglage:salon' } : {}, other ? fullName(other) : convName(c)),
       h('p', { class: 'doux petit' }, other ? status(other.id) : [here.length > 0 && h('i', { class: 'point-vert', 'aria-hidden': 'true' }), h('span', { class: 'qui-lit', title: sub }, sub)], link))),
+    h('button', { class: 'contour bouton-chercher', title: 'Chercher dans les messages', 'aria-label': 'Chercher dans les messages', 'data-edit': 'texte:chat.chercher', onclick: rechercheDialog }, ico('loupe'), h('span', { class: 'libelle' }, mot('chat.chercher', 'Chercher'))),
     general && h('button', { class: 'contour bouton-place', 'aria-expanded': String(!(document.querySelector('.places-menu')?.hidden ?? true)), 'data-edit': 'texte:chat.place', onclick: () => basculerPlaces() }, ico('pin'), mot('chat.place', 'Place')),
     h('button', { class: 'bouton appeler', 'data-edit': 'texte:chat.appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : mot('chat.appeler', 'Appeler')));
 }
@@ -1294,27 +1296,40 @@ async function apresSondage(id, back = closeDialog) {
   back();
 }
 // « inWindow » : la carte est dans la fenêtre des sondages en cours, où l'on revient après chaque action.
+// Après le vote (ou la clôture), plus rien à toucher : les choix sont de simples lignes.
 function pollCard(id, fallback, inWindow) {
   const p = S.polls.get(id);
   if (!p) return fallback;
   const back = inWindow ? pollsDialog : closeDialog;
   const done = () => apresSondage(p.id, back);
+  const fini = p.closed || p.voted;
+  const jauge = (share) => { const el = h('i', { class: 'jauge' }); el.style.width = `${share || 0}%`; return el; };
   const choice = (label, i) => {
     const share = partDe(p, i);
-    const gauge = h('i', { class: 'jauge' });
-    gauge.style.width = `${share || 0}%`;
-    return h('button', { type: 'button', class: 'choix-sondage', disabled: p.closed || p.voted, onclick: () => voter(p, i, done, back) },
-      gauge, h('span', {}, label), share !== null && h('span', { class: 'voix' }, `${share} %`));
+    const dedans = [share !== null && jauge(share), h('span', {}, label), share !== null && h('span', { class: 'voix' }, `${share} %`)];
+    return fini ? h('li', {}, dedans) : h('button', { type: 'button', class: 'choix-sondage', onclick: () => voter(p, i, done, back) }, dedans);
   };
   const count = p.total > 1 ? `${p.total} votes` : p.total ? '1 vote' : 'Aucun vote pour le moment';
-  const note = p.counts || p.closed ? count : p.voted ? `✓ Vous avez voté. ${count} : les pourcentages s’affichent à partir de 3 votes.` : `${count}. Les pourcentages s’affichent après votre vote.`;
-  return h('div', { class: 'sondage-carte', 'data-edit': !p.closed && !p.total ? `sondage:${p.id}` : null },
+  const note = p.counts || p.closed ? count : p.voted ? `${count}. Les pourcentages s’affichent à partir de 3 votes.` : `${count}. Les pourcentages s’affichent après votre vote.`;
+  return h('div', { class: 'sondage-carte', 'data-edit': p.closed ? null : `sondage:${p.id}` },
     h('p', { class: 'doux petit avec-ico' }, ico('barres'), p.closed ? 'Sondage terminé' : p.voted ? 'Sondage' : 'Sondage : touchez votre choix'),
     h('h3', {}, p.question),
-    p.options.map(choice),
-    h('p', { class: 'doux petit' }, p.voted && p.counts && !p.closed ? `✓ Vous avez voté · ${note}` : note),
+    p.voted && !p.closed && h('p', { class: 'ok a-vote' }, ico('coche'), 'Vous avez voté'),
+    fini ? h('ul', { class: 'resultats-sondage' }, p.options.map(choice)) : p.options.map(choice),
+    h('p', { class: 'doux petit' }, note),
     h('p', { class: 'doux petit avis' }, 'Vote secret : personne ne voit qui a voté quoi.'),
-    S.admin && !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); await done(); }, back) }, ico('coche'), 'Terminer le sondage'));
+    S.admin && h('div', { class: 'gerer-sondage' },
+      !p.closed && h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Terminer ce sondage ?', 'Plus personne ne pourra voter. Les pourcentages restent visibles.', 'Terminer', async () => { await rpc('close_poll', { poll: p.id }); await done(); }, back) }, ico('coche'), 'Terminer'),
+      !p.closed && h('button', { type: 'button', class: 'lien modifier-sondage', onclick: () => editSondage(p.id) }, ico('crayon'), 'Modifier'),
+      h('button', { type: 'button', class: 'lien suppr-sondage', onclick: () => supprimerSondage(p.id, back) }, ico('corbeille'), 'Supprimer')));
+}
+// Supprimer un sondage, c'est supprimer son message : la question et les votes partent avec.
+function supprimerSondage(id, back) {
+  confirmDialog('Supprimer ce sondage ?', 'La question et les votes seront effacés pour tout le monde.', 'Supprimer', async () => {
+    const row = await ask(db.from('messages').select('id').eq('poll_id', id).limit(1).single());
+    await rpc('delete_message', { mid: row.id });
+    await sync(); await syncPolls(); redraw(); back();
+  }, back);
 }
 function pollsDialog() {
   if (!S.open.length) return closeDialog();
@@ -1330,21 +1345,21 @@ function carteSondage() {
   const p = polls.find((x) => !x.voted) || polls[0];
   const others_ = polls.length - 1;
   const choices = p.options.length > 4 ? p.options.slice(0, 3) : p.options;
+  // Voté : de simples lignes, rien qui ressemble à un bouton.
   const bar = (label, i) => {
-    const share = partDe(p, i), gauge = h('i');
-    gauge.style.width = `${share || 0}%`;
-    return h('button', { type: 'button', class: `barre ${p.voted ? '' : 'a-voter'}`, disabled: p.voted, title: p.voted ? label : `Voter « ${label} »`, onclick: () => voter(p, i, () => apresSondage(p.id), closeDialog) },
-      gauge, h('span', { class: 'nom' }, label), share !== null && h('span', {}, `${share} %`));
+    const share = partDe(p, i), dedans = [h('span', { class: 'nom' }, label), share !== null && h('span', {}, `${share} %`)];
+    if (p.voted) return h('span', { class: 'barre-lue', title: label }, dedans);
+    return h('button', { type: 'button', class: 'barre a-voter', title: `Voter « ${label} »`, onclick: () => voter(p, i, () => apresSondage(p.id), closeDialog) }, dedans);
   };
   const hint = p.voted ? (p.counts ? ' · vous avez voté' : ' · voté, résultats à partir de 3 votes') : ' · touchez pour voter';
   return h('div', { class: 'carte-sondage' },
     h('button', { type: 'button', class: 'question', title: 'Voir le sondage en entier', onclick: pollsDialog },
       h('span', { class: 'etq' }, mot(others_ ? 'sondage.plusieurs' : 'sondage.un', others_ ? 'Sondages en cours' : 'Sondage en cours'), others_ ? ` (+${others_})` : hint),
-      h('span', { class: 'q', 'data-edit': !p.total ? `sondage:${p.id}` : null }, p.question)),
+      h('span', { class: 'q', 'data-edit': `sondage:${p.id}` }, p.question)),
     h('div', { class: 'barres' }, choices.map(bar),
       p.options.length > choices.length && h('button', { type: 'button', class: 'barre autres-choix', onclick: pollsDialog }, `+${p.options.length - choices.length} choix`)));
 }
-// Depuis « Mon profil », pour l'administrateur : la question, les choix, et c'est publié dans le salon.
+// Un nouveau sondage, ouvert à toute la famille : la question, les choix, et c'est publié dans le salon.
 function pollDialog() {
   const err = h('p', { class: 'erreur', role: 'alert' });
   const choices = h('div', { class: 'choix-saisie' });
@@ -1584,7 +1599,9 @@ function salonPanel() {
     c.unread ? h('p', { class: 'compte neuf' }, ico('bulle'), plural(c.unread)) : avecIco(ecrit('p', 'salon.aucun', 'Aucun nouveau message', { class: 'compte' }), 'bulle'),
     h('div', { class: 'apercu' }, S.recent.length ? S.recent.map(line) : h('p', { class: 'dit' }, 'Aucun message pour le moment')),
     avecIco(ecrit('button', 'salon.ouvrir', 'Ouvrir la discussion', { class: 'bouton ouvrir', onclick: () => openConversation(c.id) }), 'bulles'),
-    h('button', { class: 'bouton appeler vocal-salon', 'data-edit': 'texte:salon.vocal', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
+    h('div', { class: 'salon-actions' },
+      h('button', { class: 'bouton appeler vocal-salon', 'data-edit': 'texte:salon.vocal', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }),
+      avecIco(ecrit('button', 'salon.sondage', 'Sondage +', { type: 'button', class: 'bouton sondage-plus', title: 'Poser une question à la famille', onclick: pollDialog }), 'barres')),
     h('p', { class: 'qui-parle doux petit' }));
 }
 // Tient à jour le bouton vocal du salon général sans redessiner l'accueil.

@@ -212,12 +212,12 @@ function editMessage(id) {
 function editSondage(id) {
   const p = S.polls.get(id);
   if (!p) return;
-  if (p.total) return toast('Des personnes ont déjà voté : ce sondage ne se modifie plus.');
   const choices = h('div', { class: 'choix-saisie' });
   const add = (value) => choices.append(field(`Choix ${choices.children.length + 1}`, { name: 'option', maxLength: 80, value: value || '' }));
   p.options.forEach(add);
   editDialog('Modifier le sondage', [champSmileys(field('Question', { name: 'question', maxLength: 200, value: p.question })), choices,
-    h('div', {}, h('button', { type: 'button', class: 'lien', onclick: () => { if (choices.children.length < 12) add(); } }, 'Ajouter un choix'))],
+    h('div', {}, h('button', { type: 'button', class: 'lien', onclick: () => { if (choices.children.length < 12) add(); } }, 'Ajouter un choix')),
+    p.total > 0 && h('p', { class: 'doux petit' }, 'Des votes sont déjà là : si vous changez les choix, ils repartent de zéro.')],
   async (form) => {
     const question = form.elements.question.value.trim();
     const options = new FormData(form).getAll('option').map((o) => o.trim()).filter(Boolean);
