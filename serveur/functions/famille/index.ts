@@ -47,6 +47,12 @@ async function requireCode(code: unknown) {
   if (check !== "ok") throw new Refus("Ce code familial n'est pas le bon.");
 }
 
+// Une date « AAAA-MM-JJ » qui existe, ni dans le futur ni trop ancienne.
+function dateValide(v: string) {
+  const d = new Date(`${v}T12:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v) && d.getTime() < Date.now() && v >= "1900-01-01";
+}
+
 // Inscription avec une adresse e-mail ou un numéro de téléphone (aucun SMS n'est envoyé).
 async function register(b: Record<string, unknown>) {
   const given = text(b.email).trim().toLowerCase();
@@ -71,6 +77,10 @@ async function register(b: Record<string, unknown>) {
   } else if ([...fullName].length < 2) throw new Refus("Écrivez votre prénom et votre nom.");
   if (city.length > 80) throw new Refus("Le nom de la ville est trop long.");
   if (postcode.length > 10) throw new Refus("Le code postal est trop long.");
+  // Depuis la 3.0 : la date de naissance et l'avatar. Les versions d'avant ne les envoient pas.
+  const birthday = text(b.birthday).trim();
+  if (birthday && !dateValide(birthday)) throw new Refus("Cette date de naissance n'est pas valide.");
+  const look = b.look && typeof b.look === "object" && !Array.isArray(b.look) && JSON.stringify(b.look).length <= 1500 ? b.look : null;
 
   await requireCode(b.code);
 
@@ -87,6 +97,7 @@ async function register(b: Record<string, unknown>) {
     await rpc("srv_enroll", {
       uid: user.id, new_pseudo: pseudo, new_full_name: fullName, new_phone: phone,
       new_email: given, new_city: city, new_postcode: postcode,
+      ...(birthday || look ? { new_birthday: birthday || null, new_look: look } : {}),
     });
   } catch (e) {
     await call(`/auth/v1/admin/users/${user.id}`, "DELETE");

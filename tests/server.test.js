@@ -181,8 +181,7 @@ test('photos, réactions, lecture privée et réglages', async () => {
 test('sondages : vote secret pour tous, pourcentages après le vote', async () => {
   const s = await join('Samia'), t = await join('Theo'), u = await join('Ugo'), admin = make();
   assert.ifError((await admin.auth.signInWithPassword({ email: 'admin@example.com', password: 'motdepasse1' })).error);
-  // Seul l'administrateur publie, avec une question et de 2 à 12 choix
-  assert.ok((await s.rpc('create_poll', { question: 'Pirate ?', options: ['oui', 'non'] })).error);
+  // La famille publie (depuis la A.0), jamais quelqu'un de l'extérieur, avec une question et de 2 à 12 choix
   assert.ok((await make().rpc('create_poll', { question: 'Pirate ?', options: ['oui', 'non'] })).error);
   for (const bad of [{ question: ' ', options: ['a', 'b'] }, { question: 'Q', options: ['a', ' '] }, { question: 'Q', options: Array.from({ length: 13 }, (_, i) => `${i}`) }, { question: 'Q', options: ['a', 'x'.repeat(81)] }]) assert.ok((await admin.rpc('create_poll', bad)).error);
   assert.ifError((await admin.rpc('create_poll', { question: ' Dimanche ? ', options: ['Oui', ' Non ', ''] })).error);
@@ -321,7 +320,13 @@ test('version 1.9 : bots, annonce des sondages et mode édition', async () => {
   assert.ifError((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Noël chez qui ?', new_options: ['Mamie', 'Nous', 'Ailleurs'] })).error);
   assert.deepEqual((await nina.rpc('get_polls', { ids: [poll.poll_id] })).data[0].options, ['Mamie', 'Nous', 'Ailleurs']);
   assert.ifError((await nina.rpc('vote', { poll: poll.poll_id, pick: 2 })).error);
-  assert.match((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Autre', new_options: ['a', 'b'] })).error.message, /déjà voté/);
+  // Depuis la A.0 : encore modifiable après un vote. Question seule : les votes restent. Choix changés : ils repartent de zéro.
+  const total = async () => (await nina.rpc('get_polls', { ids: [poll.poll_id] })).data[0];
+  assert.ifError((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Autre', new_options: ['Mamie', 'Nous', 'Ailleurs'] })).error);
+  assert.deepEqual([(await total()).total, (await total()).voted], [1, true]);
+  assert.ifError((await admin.rpc('admin_edit_poll', { poll: poll.poll_id, new_question: 'Autre', new_options: ['a', 'b'] })).error);
+  assert.deepEqual([(await total()).total, (await total()).voted], [0, false]);
+  assert.ifError((await nina.rpc('vote', { poll: poll.poll_id, pick: 1 })).error);
   // Messages : l'administrateur corrige, et c'est écrit
   const mine = (await nina.from('messages').insert({ conversation_id: general, body: 'bonjor' }).select('id').single()).data.id;
   assert.ok((await paul.rpc('admin_edit_message', { mid: mine, new_body: 'pirate' })).error);
@@ -372,4 +377,44 @@ test('version 2.0 : code vérifié seul, inscription par numéro, pseudo tiré d
   assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Faux Numéro', phone: 'abc' })).error, /numéro de téléphone n'est pas valide/);
   assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Faux', email: 'tel-33700000000@cocoon.invalid' })).error, /e-mail n'est pas valide/);
   assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', phone: '0700000000' })).error, /prénom et votre nom/);
+});
+
+test('version A.0 : avatar, date de naissance, sondages pour tous, fête du prénom', async () => {
+  const sql = (q) => require('child_process').execFileSync('psql', [process.env.BASE || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-qXAt', '-v', 'ON_ERROR_STOP=1', '-c', q]).toString().trim();
+  const look = { peau: '#f7c8a2', cheveux: 'long', haut: 'robe', col: '#d4434e', acc: ['sac'] };
+  const max = await join('Mathilde', { birthday: '1990-05-17', look });
+  const card = async (c, id) => (await c.from('profiles').select('birthday, look, pseudo').eq('id', id).single()).data;
+  assert.deepEqual(await card(max, max.id), { birthday: '1990-05-17', look, pseudo: 'Mathilde' });
+  // Une date impossible est refusée ; un avatar qui n'est pas une liste de choix est ignoré.
+  const anon = make();
+  for (const birthday of ['1990-02-30', '2990-01-01', '17/05/1990']) {
+    assert.match((await fn(anon, { action: 'register', code: CODE, password: 'motdepasse1', full_name: 'Date Fausse', phone: '0711000001', birthday })).error, /date de naissance/);
+  }
+  const lea = await join('Leonie', { look: 'pirate' });
+  assert.equal((await card(lea, lea.id)).look, null);
+  // Chacun change son avatar, jamais celui d'un autre ; la famille le voit.
+  assert.ifError((await lea.from('profiles').update({ look: { ...look, cheveux: 'court' } }).eq('id', lea.id)).error);
+  await max.from('profiles').update({ look: { cheveux: 'chauve' } }).eq('id', lea.id);
+  assert.equal((await card(max, lea.id)).look.cheveux, 'court');
+  for (const bad of [[1, 2], 'x', { a: 'x'.repeat(3000) }]) assert.ok((await lea.from('profiles').update({ look: bad }).eq('id', lea.id)).error, JSON.stringify(bad).slice(0, 20));
+  // Toute la famille lance des sondages ; les modifier ou les terminer reste à l'administrateur.
+  assert.ifError((await lea.rpc('create_poll', { question: 'Cinéma ?', options: ['Oui', 'Non'] })).error);
+  const pid = (await lea.from('polls').select('id').eq('question', 'Cinéma ?').single()).data.id;
+  assert.ok((await lea.rpc('admin_edit_poll', { poll: pid, new_question: 'x', new_options: ['a', 'b'] })).error);
+  assert.ok((await lea.rpc('close_poll', { poll: pid })).error);
+  // La fête : à 9 h à Paris, une seule fois, et seulement si l'administrateur l'a activée.
+  const general = (await max.from('conversations').select('id').eq('kind', 'general').single()).data.id;
+  const wishes = async () => (await max.from('messages').select('body, robot').eq('conversation_id', general).like('body', '🌼%')).data;
+  const run = (t) => sql(`select private.run_fetes('${t} Europe/Paris')`);
+  sql("update public.app_settings set data = data - 'fetes'");
+  run('2027-03-14 09:00:00'); assert.equal((await wishes()).length, 0);
+  sql("update public.app_settings set data = data || '{\"fetes\": true}'");
+  run('2027-03-14 08:00:00'); run('2027-03-14 10:00:00'); run('2027-03-13 09:00:00'); assert.equal((await wishes()).length, 0);
+  run('2027-03-14 09:00:00'); run('2027-03-14 09:30:00');
+  assert.deepEqual(await wishes(), [{ body: '🌼 Bonne fête Mathilde !', robot: true }]);
+  // « Papy » ne compte pas, les accents non plus.
+  assert.equal(sql("select mois || '-' || jour from private.fete_de('Papy Étienne Le Gall', 'x')"), '12-26');
+  assert.equal(sql("select mois || '-' || jour from private.fete_de('', 'Jean-Pierre')"), '6-24');
+  assert.equal(sql("select count(*) from private.fete_de('Moumoune', 'Moumoune')"), '0');
+  for (const f of ['run_fetes', 'fete_de']) assert.equal(sql(`select has_function_privilege('authenticated', oid, 'execute') from pg_proc where proname = '${f}'`), 'f', f);
 });

@@ -78,7 +78,7 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     const origin = new URL(SERVER).origin;
     const csp = [
-      "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:", "media-src data: blob:",
+      "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' data: blob:", "media-src 'self' data: blob:",
       // Les trois derniers servent à la météo (voir meteo.js).
       `connect-src ${origin} ${origin.replace(/^http/, 'ws')} https://geo.api.gouv.fr https://api.open-meteo.com https://geocoding-api.open-meteo.com`,
       "base-uri 'none'", "form-action 'none'",

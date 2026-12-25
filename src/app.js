@@ -51,6 +51,7 @@ const freshState = (me) => ({
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
   cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(), newNotice: false,
   recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
+  places: new Map(), maPlace: null, bulles: new Map(),
 });
 
 /* ---------- Petits outils ---------- */
@@ -164,14 +165,19 @@ async function run(button, action, $error) {
 const problem = (message) => Object.assign(new Error(message), { ready: true });
 const person = (id) => S.people.get(id);
 const nameOf = (id) => person(id)?.pseudo || 'Ancien membre';
-// Photos au format portrait (3 × 4). Sans photo : les initiales sur un fond de couleur.
+// Photos au format portrait (3 × 4). Sans photo : la tête de son avatar, sinon les initiales, sur un fond de couleur.
+const TEINTES = ['#8a5a2b', '#2f6385', '#6d4a85', '#3d6e45', '#8c4644', '#4a548c'];
+const teinteDe = (p) => TEINTES[[...(p.id || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % TEINTES.length];
 function avatar(p, size = '') {
   if (p?.avatar) return h('img', { class: `avatar ${size}`, src: p.avatar, alt: '' });
-  const colors = ['#8a5a2b', '#2f6385', '#6d4a85', '#3d6e45', '#8c4644', '#4a548c'];
-  const n = [...(p?.id || '')].reduce((a, c) => a + c.charCodeAt(0), 0);
+  if (p?.look) {
+    const img = h('img', { class: `avatar pixel ${size}`, src: imageAvatar(p.look, size === 'portrait' || size === 'grand' ? 'carte' : 'tete'), alt: '' });
+    img.style.backgroundColor = teinteDe(p);
+    return img;
+  }
   const initials = p ? (p.full_name || p.pseudo).trim().split(/\s+/).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') : '?';
   const el = h('span', { class: `avatar ${size}`, 'aria-hidden': 'true' }, initials);
-  el.style.background = p ? colors[n % colors.length] : '#55575d';
+  el.style.background = p ? teinteDe(p) : '#55575d';
   return el;
 }
 const fullName = (p) => p.full_name || p.pseudo;
@@ -250,8 +256,8 @@ function refreshStatuses() {
     el.lastChild.textContent = text;
   }
   paintSalon();
-  // L'en-tête du salon général montre qui est là.
-  if (S.view === 'chat' && S.current === generalId()) renderHead();
+  // L'en-tête du salon général montre qui est là, et la pièce aussi.
+  if (S.view === 'chat' && S.current === generalId()) { renderHead(); peindrePiece(); }
 }
 // Le serveur coupe la liaison au-delà de 5 annonces de présence en 30 secondes (appels compris).
 const sent = [];
@@ -262,13 +268,14 @@ function presenceWait() {
 async function announce() {
   const channel = S?.presenceChannel;
   if (!channel || !S.presenceReady) return;
-  // On n'annonce que ce qui a changé, et pas trop vite.
+  // On n'annonce que ce qui a changé, et pas trop vite. Avec le statut : ma place dans le salon.
   clearTimeout(S.retry);
-  if (S.mood === S.announced) return;
+  const moi = { status: S.mood, ...S.maPlace }, texte = JSON.stringify(moi);
+  if (texte === S.announced) return;
   const wait = presenceWait();
   if (wait) { S.retry = setTimeout(announce, wait); return; }
-  S.announced = S.mood; sent.push(Date.now());
-  await channel.track({ status: S.mood });
+  S.announced = texte; sent.push(Date.now());
+  await channel.track(moi);
 }
 async function listenPresence() {
   const state = S;
@@ -279,6 +286,8 @@ async function listenPresence() {
   channel.on('presence', { event: 'sync' }, () => {
     if (S !== state) return;
     state.presence = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.some((x) => x.status === 'dnd') ? 'dnd' : 'online']));
+    // La place choisie par chacun (le dernier choix, s'il est connecté sur deux ordinateurs).
+    state.places = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => Number.isInteger(x.place)).sort((a, b) => b.since - a.since)[0]]).filter(([, x]) => x));
     refreshStatuses();
     // Quelqu'un vient de partir : on va chercher son heure de départ.
     syncSeen(true).then((changed) => { if (changed && S === state) refreshStatuses(); }).catch(() => {});
@@ -392,29 +401,41 @@ function showCode() {
   ecranAccueil('premiere', form);
   input.focus();
 }
-function showRegister(code) {
+function showRegister(code, saisi = {}) {
   const err = h('p', { class: 'erreur', role: 'alert' });
-  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Créer mon compte');
+  const ok = h('button', { class: 'bouton', type: 'submit' }, 'Continuer');
   const contact = contactField();
+  contact.querySelector('input').value = saisi.contact || '';
   contact.append(h('span', { class: 'aide-champ' }, 'Un des deux suffit.'));
   const form = h('form', { class: 'carte', onsubmit: (e) => { e.preventDefault(); run(ok, async () => {
     const f = Object.fromEntries(new FormData(form));
     const id = identifiant(f.contact);
     if (!id) throw problem(IDENTIFIANT);
-    try { await server({ action: 'register', code, full_name: f.full_name, email: id.phone ? '' : id.email, phone: id.phone, password: f.password }); }
-    catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
-    const { data, error } = await db.auth.signInWithPassword({ email: id.email, password: f.password });
-    if (error) throw error;
-    await enter(data.session, true);
+    inscriptionAvatar(code, f, id, saisi.look);
   }, err); } },
   h('h2', {}, 'Créer mon compte'), h('p', { class: 'ok' }, ico('coche'), 'Code accepté'),
-  field('Prénom et nom', { name: 'full_name', required: true, minLength: 2, maxLength: 80, autocomplete: 'name' }, null, 'personne'),
+  field('Prénom et nom', { name: 'full_name', required: true, minLength: 2, maxLength: 80, autocomplete: 'name', value: saisi.full_name || '' }, null, 'personne'),
   contact,
-  secretField('Mot de passe', { name: 'password', required: true, minLength: 8, maxLength: 72, autocomplete: 'new-password' }, '8 caractères minimum.'),
+  secretField('Mot de passe', { name: 'password', required: true, minLength: 8, maxLength: 72, autocomplete: 'new-password', value: saisi.password || '' }, '8 caractères minimum.'),
+  champNaissance(saisi.birthday),
   err, ok,
   h('button', { type: 'button', class: 'lien deja', onclick: showLogin }, "J'ai déjà un compte"));
   ecranAccueil('inscription', form);
   form.querySelector('input').focus();
+}
+// Après le formulaire : l'avatar, puis « Oui, je valide » qui crée le compte.
+function inscriptionAvatar(code, f, id, depart) {
+  const retour = (look) => showRegister(code, { ...f, look });
+  creerAvatar({
+    prenom: premierPrenom(f.full_name), depart, retour, infos: retour,
+    valider: async (look) => {
+      try { await server({ action: 'register', code, full_name: f.full_name, email: id.phone ? '' : id.email, phone: id.phone, password: f.password, birthday: f.birthday, look }); }
+      catch (x) { throw x.message === 'fetch' ? x : problem(x.message); }
+      const { data, error } = await db.auth.signInWithPassword({ email: id.email, password: f.password });
+      if (error) throw error;
+      await enter(data.session, true);
+    },
+  });
 }
 function showLogin() {
   const err = h('p', { class: 'erreur', role: 'alert' });
@@ -470,6 +491,7 @@ async function enter(session, isNew) {
   if (access === 'pending') return showPending(session);
   if (access !== 'ok') { await db.auth.signOut({ scope: 'local' }); throw problem("Ce compte n'a plus accès au logiciel."); }
   clearInterval(pendingTimer);
+  if (await porteAvatar(session)) return;
   const state = freshState(session.user.id);
   S = state;
   try {
@@ -483,8 +505,16 @@ async function enter(session, isNew) {
     await syncRecent();
   } catch (e) { S = null; throw e; }
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
+  S.maPlace = lirePlace();
   if (isNew) S.view = 'profile';
   renderShell();
+  // Après l'animation de démarrage : les alertes du jour, puis, s'il le faut, la date de naissance.
+  S.demarrage = true;
+  introFinie.then(() => (S === state ? alertesDuDemarrage() : null)).then(() => {
+    if (S !== state) return;
+    state.demarrage = false;
+    inviterNaissance();
+  });
   listen();
   listenPresence();
   listenRing();
@@ -558,7 +588,8 @@ async function sync() {
     paintToday();
     if (people && $dialog.open && $dialog.querySelector('.inscriptions')) pendingDialog();
     if (polls && $dialog.open && $dialog.querySelector('.sondages-encours')) pollsDialog();
-    if (looks && S.view !== 'chat' && S.view !== 'admin') renderPage();
+    // Pas « Mon avatar » : on ne perd pas ce qui est en cours de choix.
+    if (looks && !['chat', 'admin', 'avatar'].includes(S.view)) renderPage();
     if (people || convs || looks || polls || (recent && S.view === 'home')) { refresh(); if (people && S.view === 'admin') renderPage(); if (people && S.view === 'chat') renderThread(); }
   } catch (e) {
     if (S === state && state) { S.online = false; renderBanner(); }
@@ -681,6 +712,7 @@ function alertNotice() {
   localStorage.setItem(key, id);
   if (!(S.view === 'home' && document.hasFocus())) S.newNotice = true;
   announceAlert('Annonce de la famille', text, 'annonce', soundNotice, () => go('home'));
+  if (!S.demarrage) grandeAnnonce();
   paintBadge();
 }
 function seenNotice() {
@@ -760,15 +792,17 @@ function menuDialog() {
       entry('home', 'maison', label('accueil', 'Accueil')),
       entry('messages', 'bulle', label('messages', 'Messages'), badge(unreadCount())),
       entry('profile', 'personne', label('profil', 'Mon profil')),
+      entry('avatar', 'smiley', label('avatar', 'Mon avatar')),
       h('button', { class: 'entree', onclick: moodDialog }, ico('cible'), label('statut', 'Mon statut'), status(S.me)),
       entry('help', 'aide', label('aide', 'Aide')),
       S.admin && h('button', { class: `entree mode-edition ${S.edit ? 'actif' : ''}`, 'aria-pressed': String(S.edit), onclick: toggleEdition }, ico('crayon'), label('edition', 'Mode édition'), S.edit && h('span', { class: 'etat doux' }, 'Activé')),
       S.admin && entry('bots', 'robot', label('bot', 'Créer un bot')),
       S.admin && entry('admin', 'reglages', label('admin', 'Administration'))),
+    h('button', { class: `entree urgence ${S.view === 'urgence' ? 'actif' : ''}`, onclick: () => { closeDialog(); go('urgence'); } }, ico('alerte'), label('urgence', 'Urgence')),
     h('div', { class: 'fin' }, fermer()));
 }
 const backButton = () => h('button', { class: 'contour retour', 'data-edit': 'texte:menu.accueil', onclick: () => go('home') }, glyph('retour'), mot('menu.accueil', 'Accueil'));
-const TITLES = { messages: ['messages', 'Messages', 'bulles'], profile: ['profil', 'Mon profil', 'personne'], help: ['aide', 'Aide', 'aide'], admin: ['admin', 'Administration', 'reglages'], bots: ['bots', 'Mes bots', 'robot'] };
+const TITLES = { messages: ['messages', 'Messages', 'bulles'], profile: ['profil', 'Mon profil', 'personne'], avatar: ['avatar', 'Mon avatar', 'smiley'], urgence: ['urgence', 'Urgence', 'alerte'], help: ['aide', 'Aide', 'aide'], admin: ['admin', 'Administration', 'reglages'], bots: ['bots', 'Mes bots', 'robot'] };
 function renderTop() {
   const [key, def, name] = TITLES[S.view];
   document.getElementById('top')?.replaceChildren(backButton(), avecIco(ecrit('h1', `menu.${key}`, def), name), menuButton());
@@ -811,12 +845,12 @@ function renderPage() {
     return renderBanner();
   }
   if (S.view === 'chat') {
-    const conversation = h('section', { class: 'conversation colonne' });
+    const conversation = h('section', { class: `conversation ${S.current === generalId() ? 'grand-salon' : 'colonne'}` });
     page.replaceChildren(conversation);
     return renderChat(conversation);
   }
   const body = S.view === 'messages' ? h('div', { class: 'contenu liste', id: 'liste' })
-    : { profile: profilePage, help: helpPage, admin: adminPage, bots: botsPage }[S.view]();
+    : { profile: profilePage, avatar: avatarPage, urgence: urgencePage, help: helpPage, admin: adminPage, bots: botsPage }[S.view]();
   page.replaceChildren(h('header', { class: 'tete colonne', id: 'top' }), h('div', { id: 'banner' }), h('div', { class: 'defile' }, h('div', { class: 'colonne' }, body)));
   renderTop();
   if (S.view === 'messages') renderList();
@@ -1111,6 +1145,7 @@ async function loadMessages(cid, older) {
   S.msgs.set(cid, box);
   const voted = await loadPolls(box.list);
   if (S !== state) return;
+  if (wasLoaded && !older && cid === generalId() && S.view === 'chat' && S.current === cid) direDansLaPiece(box.list.filter((m) => m.id > newest));
   if (S.view === 'chat' && S.current === cid && (!wasLoaded || voted || before !== JSON.stringify(box.list) || older)) {
     renderThread(older);
     if (box.list.at(-1)?.id !== newest) markRead(cid);
@@ -1137,6 +1172,7 @@ function renderHead() {
   head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, ico('bulles'), mot('chat.conversations', 'Conversations'), badge(autres))),
     h('div', { class: `qui ${general ? 'salon-general' : ''}` }, here.length ? herePile(here) : convIcon(c), h('div', {}, h('h2', general ? { 'data-edit': 'reglage:salon' } : {}, other ? fullName(other) : convName(c)),
       h('p', { class: 'doux petit' }, other ? status(other.id) : [here.length > 0 && h('i', { class: 'point-vert', 'aria-hidden': 'true' }), h('span', { class: 'qui-lit', title: sub }, sub)], link))),
+    general && h('button', { class: 'contour bouton-place', 'aria-expanded': String(!(document.querySelector('.places-menu')?.hidden ?? true)), 'data-edit': 'texte:chat.place', onclick: () => basculerPlaces() }, ico('pin'), mot('chat.place', 'Place')),
     h('button', { class: 'bouton appeler', 'data-edit': 'texte:chat.appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : mot('chat.appeler', 'Appeler')));
 }
 function renderChat(page) {
@@ -1168,11 +1204,15 @@ function renderChat(page) {
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const [f] = file.files; file.value = ''; if (f) run(photo, () => offerPhoto(cid, f)); } });
   const photo = h('button', { class: 'bouton second photo-bouton', type: 'button', onclick: () => file.click(), 'data-edit': 'texte:chat.photo' }, ico('photo'), libelle('chat.photo', 'Photo'));
   const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, smiley, photo, vocal, send);
+  const fil = [h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
+    h('div', { class: 'reponse-a', id: 'reponse', hidden: true })];
+  // Le salon général : la pièce à gauche, les messages à droite.
+  const general = cid === generalId();
   page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
-    h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
-    h('div', { class: 'reponse-a', id: 'reponse', hidden: true }),
+    ...(general ? [h('div', { class: 'salon-corps' }, pieceSalon(), h('div', { class: 'salon-messages' }, fil), menuPlaces())] : fil),
     form);
   grow(); renderHead(); renderBanner(); renderThread(); paintReply(); stuck = true; input.focus();
+  if (general) peindrePiece();
 }
 // Quand la fenêtre change de taille, on reste sur les derniers messages si on y était.
 let stuck = true;
@@ -1587,10 +1627,12 @@ function carteAnnonce() {
     return S.edit ? h('div', { class: 'carte-annonce a-ajouter', 'data-edit': 'reglage:annonce' }, 'Emplacement de l’annonce (vide pour le moment)') : null;
   }
   const at = Date.parse(S.settings.annonce_date);
+  const signe = signatureAnnonce();
   return h('div', { class: 'carte-annonce' }, h('span', { class: 'rond' }, ico('annonce')),
     h('div', { class: 'texte' },
       h('p', { class: 'etq' }, ecrit('span', 'annonce.titre', 'Annonce'), at && Date.now() - at < DEUX_JOURS ? h('span', { class: 'neuf' }, 'Nouveau') : null),
-      h('p', { class: 'gros', 'data-edit': 'reglage:annonce' }, linkify(notice))));
+      h('p', { class: 'gros', 'data-edit': 'reglage:annonce' }, linkify(notice))),
+    signe && h('div', { class: 'de' }, signe.qui && rondDe(signe.qui), h('p', {}, signe.qui && h('span', {}, signe.qui.pseudo), h('span', {}, signe.date))));
 }
 function homePage() {
   const waiting = S.convs.filter((c) => c.unread > 0);
@@ -1598,15 +1640,16 @@ function homePage() {
   const read = () => (waiting.length === 1 ? openConversation(waiting[0].id) : go('messages'));
   const card = (p) => {
     const conv = p.id !== S.me && unreadFrom(p.id);
-    return h('button', { class: 'membre', onclick: () => (conv ? openConversation(conv.id) : showPerson(p.id)) },
-      h('span', { class: 'photo', 'data-edit': `photo:${p.id}` }, avatar(p, 'portrait'), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
+    const age = anniversaire(p);
+    return h('button', { class: `membre ${age !== null ? 'fete' : ''}`, onclick: () => (conv ? openConversation(conv.id) : showPerson(p.id)) },
+      h('span', { class: 'photo', 'data-edit': `photo:${p.id}` }, avatar(p, 'portrait'), age !== null && h('span', { class: 'ruban' }, `🎂 ${age} ans`), conv && h('span', { class: 'nouveau' }, conv.unread > 1 ? 'Nouveaux messages' : 'Nouveau message')),
       h('span', { class: 'plaque' }, h('strong', { 'data-edit': `fiche:${p.id}` }, fullName(p)), status(p.id)));
   };
   // Le salon général au milieu, la famille répartie de chaque côté.
   const family = [...S.people.values()].sort(byName);
   const half = Math.ceil(family.length / 2);
   const marque = setting('marque');
-  const cards = [carteAnnonce(), carteSondage()].filter(Boolean);
+  const cards = [carteAnnonce(), carteAnniversaire(), carteSondage()].filter(Boolean);
   return h('div', { class: 'accueil' },
     h('header', { class: 'entete-accueil' },
       greeting(),
@@ -1709,8 +1752,9 @@ function profilePage() {
   }, err); } },
   h('div', { class: 'rang' }, preview, h('button', { type: 'button', class: 'bouton second', onclick: () => file.click() }, ico('crayon'), 'Choisir une image'), file,
     h('button', { type: 'button', class: 'lien', onclick: () => { picture = null; show(); } }, "Retirer l'image")),
+  h('p', { class: 'doux petit' }, 'Sans image, c’est votre avatar qui s’affiche.'),
   h('div', { class: 'deux' }, field('Pseudo', { name: 'pseudo', value: p.pseudo, required: true, maxLength: 24 }, null, 'arobase'), field('Prénom et nom', { name: 'full_name', value: p.full_name, maxLength: 80 }, null, 'personne')),
-  h('div', { class: 'deux' }, field('Date de naissance', { name: 'birthday', type: 'date', value: p.birthday || '' }, null, 'gateau')),
+  h('div', { class: 'deux' }, champNaissance(p.birthday)),
   h('div', {}, avecIco(ecrit('h3', 'profil.chez', 'Chez moi'), 'pin'), ecrit('p', 'profil.chez-aide', 'Pour la météo de chez vous. La famille voit la ville sur votre fiche.', { class: 'doux petit' })),
   h('div', { class: 'deux' }, field('Ville', { name: 'city', value: p.city, maxLength: 80 }, null, 'pin'), field('Code postal', { name: 'postcode', value: p.postcode, maxLength: 10 }, null, 'poste')),
   h('div', {}, avecIco(ecrit('h3', 'urgence', 'En cas d’urgence'), 'alerte'), h('p', { class: 'doux petit' }, 'La famille les voit dans la partie « Urgence » de votre fiche. Il en faut au moins un. Les changer ici ne change pas la façon de vous connecter.')),
