@@ -1116,6 +1116,7 @@
 
   const Avatar = {
     LW, LH, DX, DY, dessiner, propre, hasard, genreDe,
+    ROBES: ['robe', 'fleurs', 'soiree', 'kimono', ...Object.keys(AJ.HAUTS).filter((k) => AJ.HAUTS[k].robe)],
     PEAUX, CCOLS, YCOLS, TISSUS, REGARDS, BOUCHES, BARBES, LUNETTES, BAS, CHAUSSURES, ACCESSOIRES, OBJETS,
     CHEVEUX: Object.fromEntries(Object.entries(CHEVEUX).map(([k, v]) => [k, v[0]])),
     CHAPEAUX: Object.fromEntries(Object.entries(CHAPEAUX).map(([k, v]) => [k, v[0]])),

@@ -535,6 +535,9 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: tex
 .perso-outils .bouton { min-height: 38px; font-size: 14px; padding: 6px 8px; }
 .perso-outils .hasard { grid-column: 1 / -1; color: var(--accent); }
 .perso-droite { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.perso-genre { flex: none; align-self: flex-start; display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--fond); }
+.perso-genre button { min-width: 110px; padding: 6px 18px; border-radius: 9px; font-weight: 700; color: var(--doux); }
+.perso-genre button[aria-pressed="true"] { background: var(--accent); color: var(--carte); }
 .perso-onglets { flex: none; display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--trait); }
 .perso-onglets button { padding: 7px 8px; font-weight: 700; font-size: 14px; color: var(--doux); border-bottom: 3px solid transparent; }
 .perso-onglets button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
@@ -546,9 +549,11 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: tex
 .perso-vignette canvas { max-width: 100%; max-height: 110px; height: auto; }
 .perso-vignette:hover { background: var(--survol); }
 .perso-vignette[aria-pressed="true"] { border-color: var(--accent); background: var(--survol); }
-.perso-couleurs { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
-.perso-teinte { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--contour); }
-.perso-teinte[aria-pressed="true"] { border: 3px solid var(--accent); box-shadow: inset 0 0 0 2px var(--carte); }
+.perso-couleurs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.perso-teinte { width: 27px; height: 27px; border-radius: 50%; border: 2px solid var(--contour); }
+.perso-teinte[aria-pressed="true"], .perso-teinte.choisie { border: 3px solid var(--accent); box-shadow: inset 0 0 0 2px var(--carte); }
+.perso-teinte.autre { position: relative; display: block; overflow: hidden; cursor: pointer; background: conic-gradient(#e0475a, #ffd34a, #8cc04a, #5ad8ff, #8a5fd8, #e0475a); }
+.perso-teinte.autre input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .perso-pied { flex: none; display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--trait); }
 .perso-pied .espace { flex: 1; }
 
