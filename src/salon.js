@@ -1,11 +1,10 @@
 'use strict';
-/* Le grand salon à étage : la pièce, chacun à sa place, les bulles et le menu « Place ». Personne ne se
+/* Le grand salon, une maison de plage à demi-niveaux : la pièce, chacun à sa place, les bulles et le menu « Place ». Personne ne se
    déplace à la souris : on choisit sa place dans le menu. Chargé avant app.js : ici, seulement des déclarations.
    La pièce et les places sont fabriquées par build/salon/genere.py. */
 
-const FOND_PIECE = [22, 24, 34];
-// Ordre dans lequel on installe ceux qui n'ont pas choisi : d'abord le rez-de-chaussée, les meilleures places.
-const ORDRE_PLACES = [0, 3, 6, 4, 2, 7, 1, 5, 10, 8, 11, 9, 13, 12, 16, 15, 14, 17, 18, 19, 20, 21, 22];
+// Ordre dans lequel on installe ceux qui n'ont pas choisi : les onze premières se partagent les arrivants.
+const ORDRE_PLACES = [0, 1, 7, 8, 10, 11, 18, 2, 12, 20, 15, 3, 14, 13, 21, 22, 23, 19, 6, 5, 4, 9, 16, 17];
 const DUREE_BULLE = 9000;
 
 let decor = null; // { pixels, plans } une fois les images chargées
@@ -21,19 +20,6 @@ function lire(img) {
 function chargerDecor() {
   decorPromis ||= Promise.all([image('salon/salon.png'), image('salon/plans.png')]).then(([piece, plans]) => {
     const pixels = lire(piece), W = piece.naturalWidth, H = piece.naturalHeight;
-    // Le vide autour de la pièce devient transparent : il prend la couleur de fond choisie par la famille.
-    const pareil = (i) => pixels[i * 4] === FOND_PIECE[0] && pixels[i * 4 + 1] === FOND_PIECE[1] && pixels[i * 4 + 2] === FOND_PIECE[2] && pixels[i * 4 + 3] === 255;
-    const pile = [];
-    for (let x = 0; x < W; x++) pile.push(x, (H - 1) * W + x);
-    for (let y = 0; y < H; y++) pile.push(y * W, y * W + W - 1);
-    while (pile.length) {
-      const i = pile.pop();
-      if (i < 0 || i >= W * H || !pareil(i)) continue;
-      pixels[i * 4 + 3] = 0;
-      if (i % W) pile.push(i - 1);
-      if (i % W < W - 1) pile.push(i + 1);
-      pile.push(i - W, i + W);
-    }
     const niveaux = lire(plans), profondeur = new Uint8Array(W * H);
     for (let i = 0; i < W * H; i++) profondeur[i] = niveaux[i * 4];
     decor = { pixels, profondeur, W, H };
@@ -44,13 +30,6 @@ function chargerDecor() {
 
 // Un point de la pièce (u, v sur le sol, z en hauteur) sur l'image.
 const projeter = (u, v, z) => [SALON.ox + u - v, SALON.oy + (u + v) / 2 - z];
-// La lueur du feu, la même que dans le dessin de la pièce (grand.py).
-function lueur(x, y) {
-  const dx = x + 0.5 - SALON.ox, s = 2 * (y + 0.5 - SALON.oy), u = (s + dx) / 2, v = (s - dx) / 2;
-  if (!(v >= 33 && v < 440 && u >= 0 && u < 480)) return 0;
-  const d = Math.hypot((u - 376) * 0.85, v - 40);
-  return d < 46 ? 0.2 : d < 80 || (d < 94 && (x + y) % 2) ? 0.11 : 0;
-}
 // Ajoute les personnages à la pièce. occupants : [{ id, place, look, salut }]. Rend l'image et les rectangles.
 function composer(occupants) {
   const { pixels, profondeur, W, H } = decor;
@@ -81,10 +60,10 @@ function composer(occupants) {
         if (x < gauche) gauche = x; if (x > droite) droite = x; if (y < haut) haut = y; if (y > bas) bas = y;
         const X = x0 + x, Y = y0 + y;
         if (X < 0 || X >= W || Y < 0 || Y >= H || profondeur[Y * W + X] > p.ordre) continue;
-        const i = (Y * W + X) * 4, f = lueur(X, Y);
-        out[i] = d.data[k] + 255 * f * 0.75;
-        out[i + 1] = d.data[k + 1] + 130 * f * 0.75;
-        out[i + 2] = d.data[k + 2] * (1 - f * 0.2);
+        const i = (Y * W + X) * 4;
+        out[i] = d.data[k];
+        out[i + 1] = d.data[k + 1];
+        out[i + 2] = d.data[k + 2];
         out[i + 3] = 255;
       }
     }
@@ -179,6 +158,19 @@ function peindrePiece() {
     const r = el.getBoundingClientRect();
     const depasse = r.left < cadre.left ? cadre.left - r.left : r.right > cadre.right ? cadre.right - r.right : 0;
     if (depasse) el.style.marginLeft = `${depasse}px`;
+  }
+  // Les prénoms ne se recouvrent pas : celui qui en gênerait un autre passe au-dessus.
+  const poses = [];
+  for (const el of calque.querySelectorAll('.piece-nom')) {
+    const r = el.getBoundingClientRect();
+    let monte = 0;
+    for (let essai = 0; essai < 6; essai++) {
+      const gene = poses.find((o) => r.left < o.right && r.right > o.left && r.top - monte < o.bottom && r.bottom - monte > o.top);
+      if (!gene) break;
+      monte = r.bottom - gene.top + 1;
+    }
+    if (monte) el.style.marginTop = `${-monte}px`;
+    poses.push({ left: r.left, right: r.right, top: r.top - monte, bottom: r.bottom - monte });
   }
   if (placesMenu() && !placesMenu().hidden) peindrePlaces(prises);
 }

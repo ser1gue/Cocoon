@@ -20,6 +20,7 @@ W, H, OX = pix.W, pix.H, pix.OX
 OY0 = pix.OY
 U, V = 480, 440
 NA, NT = 54, 108        # hauteurs de l'appartement et de la terrasse
+PLEIN = False           # genere.py le met à True : chaque siège doit être relevé, même vide
 HA = 142                # hauteur des murs de l'appartement
 objet, forme, pastille, trait_, table_ronde = p.objet, p.forme, p.pastille, p.trait_, p.table_ronde
 boite, cyl, toit, assis, debout = g.boite, g.cyl, g.toit, g.assis, g.debout
@@ -336,9 +337,15 @@ def bain(cu, cv, R, gens, bois, bord, eau, vapeur=False):
 
 
 def nageur(spec, u, v, col):
-    """baigneur dans sa bouée : on ne garde que ce qui dépasse de l'eau."""
     x, y = P(u, v, -4)
     p.anneau(x, y, col, False)
+    baigneur(spec, u, v)
+    p.anneau(x, y, col, True)
+
+
+def baigneur(spec, u, v):
+    """baigneur dans sa bouée : on ne garde que ce qui dépasse de l'eau."""
+    x, y = P(u, v, -4)
     im, a = avatar(spec, 'debout', False)
     arr = np.array(im)
     x0, y0 = int(x - a[0]), int(y - a[1] + 40)
@@ -348,7 +355,6 @@ def nageur(spec, u, v, col):
         arr[max(0, int(courbe) - y0):, i] = 0
     with objet(f'nageur({u},{v})', 'perso'):
         g.fond.alpha_composite(Image.fromarray(arr), (x0, y0))
-    p.anneau(x, y, col, True)
 
 
 def marches(u_haut, v0, v1, n, prof, haut, col, dessus, sens='u'):
@@ -1036,7 +1042,7 @@ def plage(T):
     with objet('transat plage 1'):
         p.transat(262, 232, T.sofa, hasard(5))
     with objet('transat plage 2'):
-        p.transat(262, 294, T.sofa2, None)
+        p.transat(262, 294, T.sofa2, hasard(3) if PLEIN else None)
     T.extras_plage()
     T.debout_plage()
     with objet('banc 1'):
