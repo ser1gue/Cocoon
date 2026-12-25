@@ -383,8 +383,8 @@ class Tropical:
     nom = '1-plage-tropicale'
 
     def debout_plage(self):
-        debout(hasard(33), 372, 304, 0, True)
-        debout(hasard(23), 424, 272)
+        debout(hasard(33), 362, 258, 0, True)
+        debout(hasard(23), 424, 310)
 
     sofa, sofa2 = '#2f9c9c', '#e8705a'
     pouf1, pouf2 = '#ffb03a', '#4fb0e4'
@@ -441,7 +441,7 @@ class Tropical:
         return sh('#f8eeda', ombre_ * (.95 if al(int(a // 4), int(z // 4), 3) > .9 else 1))
 
     def arbre_plage(self, u, v):
-        palmier(u, v, 132)
+        palmier(u, v, 80)
 
     def arbre_terrasse(self, u, v):
         palmier(u, v, 96)
@@ -493,23 +493,15 @@ class Tropical:
         forme([(x - 5, y + 2), (x, y - 13), (x + 5, y + 2), (x, y + 5)], '#ffe27a', 0, 0, trait=(255, 190, 60))
 
     def haut_terrasse(self):
-        for u, v in ((188, 6), (474, 6), (474, 142)):
-            cyl(u, v, 2.6, 0, 112, '#8a5f38')
-        cols = ['#ffd98a', '#ff8a7a', '#8fe4e8']
-        guirlande((188, 6, 110), (474, 6, 110), 20, cols)
-        guirlande((474, 6, 110), (474, 142, 110), 12, cols)
+        pass
 
     def extras_plage(self):
         with objet('ballon'):
-            x, y = P(392, 262, 12)
-            noter((382, 402, 252, 272, 0, 24))
+            x, y = P(356, 362, 12)
+            noter((346, 366, 352, 372, 0, 24))
             pastille(x, y, 12, '#f8f6fc', ombre_=3, clair=3)
             forme([(x - 11, y - 3), (x, y - 12), (x + 4, y - 10), (x - 3, y + 11), (x - 9, y + 7)], '#e0475a', 1, 1)
-        with objet('château de sable'):
-            for du, dv, r, h in ((0, 0, 11, 24), (22, 4, 8, 16), (2, 24, 8, 16)):
-                toit(352 + du, 392 + dv, 0, [(0, r), (h, r * .85)], '#efd08a')
-                toit(352 + du, 392 + dv, h, [(0, r), (9, 1)], '#d9b45a')
-        for u, v in ((436, 232), (300, 424), (230, 262)):
+        for u, v in ((446, 232), (316, 440), (236, 262)):
             x, y = P(u, v, 1)
             forme([(x - 6, y), (x - 2, y - 3), (x, y - 9), (x + 2, y - 3), (x + 7, y - 2), (x + 3, y + 1), (x + 4, y + 6), (x, y + 3), (x - 4, y + 6), (x - 3, y + 1)], '#f08a6a', 1, 1)
 
@@ -873,14 +865,31 @@ def murs(T):
             peindre(l)
 
 
+def canape(u0, u1, v0, col, gens):
+    """dos vers le fond, d'un seul tenant : rien qui dépasse ni qui se mélange."""
+    larg = (u1 - u0 - 20) / len(gens)
+    for u, v in ((u0 + 3, v0 + 40), (u1 - 11, v0 + 40)):
+        boite(u, u + 8, v, v + 8, 0, 5, '#5a3820')
+    boite(u0, u1, v0, v0 + 14, 5, 44, col, r=5)
+    boite(u0, u0 + 10, v0 + 12, v0 + 50, 5, 30, sh(col, .95), r=4)
+    boite(u0 + 10, u1 - 10, v0 + 12, v0 + 50, 5, 16, sh(col, .84), r=2)
+    for i, q in enumerate(gens):
+        a = u0 + 10 + i * larg
+        boite(a + 1, a + larg - 1, v0 + 14, v0 + 50, 16, 25, sh(col, 1.12), r=4)
+    for i, q in enumerate(gens):
+        if q:
+            assis(q, u0 + 10 + (i + .5) * larg, v0 + 32, 26, 'v')
+    boite(u1 - 10, u1, v0 + 12, v0 + 50, 5, 30, sh(col, .95), r=4)
+
+
 def appartement(T):
     with niveau(NA):
         with objet('tapis', 'sol'):
             g.tapis(30, 150, 164, 296, sh(T.sofa2, .86), sh(T.sofa2, .55), sh(T.sofa, .9))
         with objet('fenêtre 1', 'mur'):
-            fenetre('u', 36, 94, 46, 108, T.vue, T.bois)
+            fenetre('u', 46, 96, 52, 108, T.vue, T.bois)
         with objet('fenêtre 2', 'mur'):
-            fenetre('u', 362, 430, 46, 108, T.vue, T.bois)
+            fenetre('u', 368, 426, 46, 108, T.vue, T.bois)
         with objet('enseigne', 'mur'):
             p.enseigne('u', 108, 107, 'LE COCON', ['#e8705a', '#ff5ab0', '#c4343e'][[Tropical, Neon, Japon].index(type(T))], 2, ['#2a5a6a', '#1c1824', '#3a2420'][[Tropical, Neon, Japon].index(type(T))])
         with objet('télé', 'mur'):
@@ -888,49 +897,41 @@ def appartement(T):
         with objet('décor du fond', 'mur'):
             T.deco_fond()
         with objet('frigo'):
-            boite(4, 36, 4, 34, 0, 88, '#dfe6f0', r=3)
-            trait_(P(36.5, 29, 70), P(36.5, 29, 48), '#8a90a8', 2)
-            trait_(P(36.5, 29, 38), P(36.5, 29, 20), '#8a90a8', 2)
+            boite(4, 34, 4, 32, 0, 84, '#dfe6f0', r=3)
+            trait_(P(34.5, 27, 68), P(34.5, 27, 46), '#8a90a8', 2)
+            trait_(P(34.5, 27, 36), P(34.5, 27, 18), '#8a90a8', 2)
         with objet('cuisine'):
-            boite(38, 112, 3, 27, 0, 36, T.bois, cote=p.panneaux if isinstance(T, Japon) else None)
-            boite(36, 114, 2, 30, 36, 41, '#e9e4da', r=2)
-            g.fruits(56, 15, 41)
-            g.carafe(84, 15, 41)
-            g.tasse(100, 16, 41)
-        debout(hasard(4), 70, 60, 0, True)
-        with objet('table de cuisine'):
-            table_ronde(34, 72, (('tasse', -5, -3), ('verre', 6, 5)), 17, 30, T.bois)
+            boite(60, 128, 3, 27, 0, 36, T.bois, cote=p.panneaux if isinstance(T, Japon) else None)
+            boite(58, 130, 2, 30, 36, 41, '#e9e4da', r=2)
+            g.fruits(76, 15, 41)
+            g.carafe(100, 15, 41)
+            g.tasse(118, 16, 41)
+        debout(hasard(4), 88, 60, 0, True)
         with objet('escalier du haut'):
-            boite(122, 180, 98, 150, 0, NT - NA, T.bois, dessus=lambda u, v: rgb(sh(T.bois, 1.25)))
+            boite(136, 180, 98, 148, 0, NT - NA, T.bois, dessus=lambda u, v: rgb(sh(T.bois, 1.25)))
             for i in range(6):
-                boite(126, 176, 150 + i * 12, 162 + i * 12, 0, (NT - NA) * (6 - i) / 6, T.bois,
-                      dessus=lambda u, v: rgb(sh(T.bois, 1.4)) if 132 < u < 170 else rgb(sh(T.bois, 1.12)))
+                boite(140, 174, 148 + i * 12, 160 + i * 12, 0, (NT - NA) * (6 - i) / 6, T.bois,
+                      dessus=lambda u, v: rgb(sh(T.bois, 1.4)) if 146 < u < 168 else rgb(sh(T.bois, 1.12)))
         with objet('canapé'):
-            g.canape_v(6, 106, 108, T.sofa, [FAMILLE['Julie'], hasard(21)])
+            canape(2, 94, 108, T.sofa, [FAMILLE['Julie'], hasard(21)])
         with objet('meuble télé'):
             boite(2, 22, 190, 268, 0, 24, T.bois, r=2)
             boite(6, 18, 202, 224, 24, 30, '#23222e')
         with objet('table basse'):
-            table_ronde(76, 210, (('verre', -6, 3), ('fruits', 5, -3)), 18, 22, T.bois)
+            table_ronde(76, 214, (('verre', -6, 3), ('fruits', 5, -3)), 18, 22, T.bois)
         with objet('pouf 1'):
             g.pouf(124, 266, T.pouf1, FAMILLE['Papy Jac'])
         with objet('pouf 2'):
             g.pouf(68, 282, T.pouf2, hasard(9))
-        with objet('lampadaire'):
-            g.lampadaire(16, 176, 0, 82)
         with objet("borne d'arcade"):
-            p.borne(316, T.sofa2, 0)
-        debout(hasard(16), 72, 336)
-        debout(hasard(13), 140, 340, 0, True)
+            p.borne(318, T.sofa2, 0)
+        debout(hasard(16), 72, 340)
+        debout(hasard(13), 132, 360, 0, True)
         with objet('billard'):
-            p.billard(56, 366, 156, 422)
-        with objet('plante'):
-            g.plante(166, 428, 10, 20, .7, '#e9dfc4' if not isinstance(T, Neon) else '#5ad8ff', 4)
-        with objet('plante 2'):
-            g.plante(16, 428, 11, 24, .8, T.pouf1, 2)
+            p.billard(86, 388, 176, 440)
     with niveau(NA):
         with objet('rampe', 'decor'):
-            rampe(154, 282, 176, 'v', T.poteau, T.main, T.verre)
+            rampe(230, 282, 176, 'v', T.poteau, T.main, T.verre)
             rampe(350, 436, 176, 'v', T.poteau, T.main, T.verre)
 
 
@@ -1005,20 +1006,20 @@ def haut(T):
     with niveau(NT):
         T.haut_terrasse()
         with objet('arbre terrasse'):
-            cyl(198, 20, 13, 0, 14, T.sofa2)
-            T.arbre_terrasse(198, 20)
+            cyl(196, 14, 12, 0, 14, T.sofa2)
+            T.arbre_terrasse(196, 14)
         with objet('transat 1'):
-            p.transat(228, 26, T.sofa2, FAMILLE['Moumoune'])
+            p.transat(248, 14, T.sofa2, FAMILLE['Moumoune'])
         with objet('transat 2'):
-            p.transat(214, 88, T.sofa, hasard(11))
+            p.transat(234, 106, T.sofa, hasard(11))
         with objet('parasol terrasse'):
-            T.parasol(326, 36, 108, 0)
+            T.parasol(362, 20, 108, 0)
         debout(hasard(8), 318, 112, 0, True)
         with objet('mange-debout'):
-            table_ronde(344, 100, (('verre', -5, 0), ('verre', 6, 3)), 14, 48, T.bois)
-        debout(hasard(17), 372, 118)
+            table_ronde(350, 112, (('verre', -5, 0), ('verre', 6, 3)), 14, 48, T.bois)
+        debout(hasard(17), 378, 128)
         with objet('jacuzzi'):
-            T.bain(418, 62, 44, [(hasard(2), -15, 4), (hasard(26), 8, -15)])
+            T.bain(436, 94, 42, [(hasard(2), -15, 4), (hasard(26), 8, -15)])
         with objet('rampe terrasse', 'decor'):
             rampe(4, 146, 477, 'v', T.poteau, T.main, T.verre)
             rampe(184, 474, 147, 'u', T.poteau, T.main, T.verre)
@@ -1034,27 +1035,28 @@ def plage(T):
         g.verre(u, v, 44)
     g.fruits(266, 170, 44)
     with objet('tabouret 1'):
-        g.tabouret(218, 202, hasard(40), T.pouf1)
+        g.tabouret(216, 222, hasard(40), T.pouf1)
     with objet('tabouret 2'):
-        g.tabouret(272, 204, FAMILLE['Maxime'], T.pouf2)
+        g.tabouret(268, 224, FAMILLE['Maxime'], T.pouf2)
     with objet('escalier de la plage'):
         marches(180, 286, 346, 6, 11, NA, T.bois, lambda u, v: rgb(sh(T.bois, 1.35)) if 292 < v < 340 else rgb(sh(T.bois, 1.1)))
     with objet('transat plage 1'):
-        p.transat(262, 232, T.sofa, hasard(5))
+        p.transat(348, 204, T.sofa, hasard(5))
     with objet('transat plage 2'):
-        p.transat(262, 294, T.sofa2, hasard(3) if PLEIN else None)
+        p.transat(314, 292, T.sofa2, hasard(3) if PLEIN else None)
     T.extras_plage()
     T.debout_plage()
     with objet('banc 1'):
-        boite(204, 220, 368, 424, 0, 14, '#8a5530', r=5)
-    assis(hasard(19), 214, 398, 14, 'u')
+        boite(212, 228, 384, 440, 0, 14, '#8a5530', r=5)
+    assis(hasard(19), 222, 414, 14, 'u')
     with objet('banc 2'):
-        boite(236, 292, 354, 370, 0, 14, '#8a5530', r=5)
-    assis(hasard(24), 264, 362, 14, 'v')
+        boite(256, 312, 366, 382, 0, 14, '#8a5530', r=5)
+    assis(hasard(24), 284, 374, 14, 'v')
     with objet('foyer'):
-        T.foyer(258, 402)
-    with objet('arbre plage'):
-        T.arbre_plage(466, 266)
+        T.foyer(276, 420)
+    if not isinstance(T, Tropical):
+        with objet('arbre plage'):
+            T.arbre_plage(470, 286)
 
 
 def bord_de_mer(T):

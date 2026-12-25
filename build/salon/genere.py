@@ -23,16 +23,16 @@ SORTIE = os.path.join(ICI, '..', '..', 'src', 'salon')
 
 # Les places, dans l'ordre du menu « Place » : nom, puis le point (u, v) où maison.py installe quelqu'un.
 REPERES = [
-    ('Canapé, gauche', 38, 142), ('Canapé, droite', 74, 142), ('Pouf orange', 124, 266), ('Pouf bleu', 68, 282),
-    ('Dans la cuisine', 70, 60), ('À la borne d’arcade', 72, 336), ('Au billard', 140, 340),
-    ('Plage : bar, à gauche', 218, 202), ('Plage : bar, à droite', 272, 204), ('Plage : derrière le bar', 250, 150),
-    ('Plage : feu, à gauche', 214, 398), ('Plage : feu, à droite', 264, 362),
-    ('Plage : transat du bar', 286, 248), ('Plage : transat', 286, 310),
-    ('Plage : sur le sable', 372, 304), ('Plage : sous le palmier', 424, 272),
+    ('Canapé, gauche', 30, 140), ('Canapé, droite', 66, 140), ('Pouf orange', 124, 266), ('Pouf bleu', 68, 282),
+    ('Dans la cuisine', 88, 60), ('À la borne d’arcade', 72, 340), ('Au billard', 132, 360),
+    ('Plage : bar, à gauche', 216, 222), ('Plage : bar, à droite', 268, 224), ('Plage : derrière le bar', 250, 150),
+    ('Plage : feu, à gauche', 222, 414), ('Plage : feu, à droite', 284, 374),
+    ('Plage : transat du bar', 372, 220), ('Plage : transat', 338, 308),
+    ('Plage : sur le sable', 362, 258), ('Plage : au bord de l’eau', 424, 310),
     ('Dans l’eau, bouée rouge', 434, 384), ('Dans l’eau, bouée verte', 390, 416),
-    ('Terrasse : jacuzzi, gauche', 403, 66), ('Terrasse : jacuzzi, droite', 426, 47),
-    ('Terrasse : transat du fond', 252, 42), ('Terrasse : transat', 238, 104),
-    ('Terrasse : sous le parasol', 318, 112), ('Terrasse : à la petite table', 372, 118),
+    ('Terrasse : jacuzzi, gauche', 421, 98), ('Terrasse : jacuzzi, droite', 444, 79),
+    ('Terrasse : transat du fond', 272, 30), ('Terrasse : transat', 258, 122),
+    ('Terrasse : au milieu', 318, 112), ('Terrasse : à la petite table', 378, 128),
 ]
 
 couches = []          # masques des calques posés sur la maison, dans l'ordre
