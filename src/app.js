@@ -52,6 +52,7 @@ const freshState = (me) => ({
   cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(), newNotice: false,
   recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
   places: new Map(), maPlace: null, bulles: new Map(),
+  passage: null, vuSalonLe: 0, vuHisto: 0, tiroir: false, robotARedire: false, glisse: null,
 });
 
 /* ---------- Petits outils ---------- */
@@ -201,6 +202,7 @@ const convIcon = (c) => (c.kind === 'direct' ? avatar(person(c.member_ids.find((
   : c.kind === 'general' ? h('span', { class: 'embleme salon-signe', 'aria-hidden': 'true' }, signeSalon()) : icon('groupe'));
 
 function openDialog(title, ...content) {
+  $dialog.classList.remove('large-robot', 'large-perso');
   $dialog.replaceChildren(h('div', { class: 'bloc' }, h('h2', {}, title), ...content));
   $dialog.firstChild.style.paddingBottom = 0;
   if (!$dialog.open) $dialog.showModal();
@@ -208,6 +210,7 @@ function openDialog(title, ...content) {
 const closeDialog = () => $dialog.close();
 const fermer = (label = 'Fermer', onclick = closeDialog) => h('button', { type: 'button', class: 'bouton second', onclick }, ico('croix'), label);
 $dialog.addEventListener('click', (e) => { if (e.target === $dialog) closeDialog(); });
+$dialog.addEventListener('close', () => $dialog.classList.remove('large-robot', 'large-perso'));
 function confirmDialog(title, text, label, action, cancel = closeDialog) {
   const err = h('p', { class: 'erreur', role: 'alert' });
   openDialog(title, h('p', {}, text), err, h('div', { class: 'fin' },
@@ -574,6 +577,7 @@ async function sync() {
     if (!S.online) { S.online = true; renderBanner(); }
     if (S.view === 'chat' && S.current) await loadMessages(S.current);
     if (S !== state) return;
+    if (looks && salonAffiche()) { peindrePiece(); renderHead(); }
     // Après les messages : la carte du fil se met à jour avant le bandeau de l'accueil.
     const polls = await syncPolls();
     if (S !== state) return;
@@ -755,7 +759,12 @@ function notify(c) {
   if (c.kind !== 'direct' || S.mood === 'dnd' || c.last_author === S.me || c.last_deleted) return;
   announceAlert(`Message de ${nameOf(c.last_author)}`, c.last_body, c.id, soundMessage, () => openConversation(c.id));
 }
-window.addEventListener('focus', () => { if (S?.view === 'chat' && S.current) { markRead(S.current); } seenNotice(); });
+window.addEventListener('focus', () => { reprendreSalon(); if (S?.view === 'chat' && S.current) { markRead(S.current); } seenNotice(); });
+// L'historique du salon compte depuis mon dernier passage : on note ce que j'ai vu tant que je suis devant.
+window.addEventListener('blur', () => { noterSiPresent(); });
+setInterval(async () => { if (salonAffiche() && document.hasFocus() && await devantLOrdinateur()) reprendreSalon(); }, 30000);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && S?.tiroir && !$dialog.open && e.target.tagName !== 'TEXTAREA') basculerHistorique(false); });
+window.addEventListener('resize', () => { if (salonAffiche()) peindrePiece(); });
 window.addEventListener('online', () => { if (S) sync(); });
 async function markRead(cid) {
   const c = S.convs.find((x) => x.id === cid);
@@ -776,6 +785,7 @@ function renderShell() {
 }
 function go(view) {
   cancelRecording(); stopVoice();
+  if (view !== 'chat') { noterPassage(); S.tiroir = false; }
   if (view === 'chat') return openConversation(S.current || S.convs.find((c) => c.kind === 'general').id);
   S.view = view; renderPage();
 }
@@ -1120,7 +1130,7 @@ function renderCall() {
 
 /* ---------- Tchat ---------- */
 function openConversation(id) {
-  if (id !== S.current) { cancelRecording(); stopVoice(); }
+  if (id !== S.current) { noterPassage(); S.tiroir = false; cancelRecording(); stopVoice(); }
   S.current = id; S.view = 'chat';
   renderPage();
   const state = S;
@@ -1146,11 +1156,13 @@ async function loadMessages(cid, older) {
   S.msgs.set(cid, box);
   const voted = await loadPolls(box.list);
   if (S !== state) return;
-  if (wasLoaded && !older && cid === generalId() && S.view === 'chat' && S.current === cid) direDansLaPiece(box.list.filter((m) => m.id > newest));
+  const auSalon = cid === generalId() && S.view === 'chat' && S.current === cid;
+  if (auSalon && wasLoaded && !older) direDansLaPiece(box.list.filter((m) => m.id > newest));
   if (S.view === 'chat' && S.current === cid && (!wasLoaded || voted || before !== JSON.stringify(box.list) || older)) {
     renderThread(older);
-    if (box.list.at(-1)?.id !== newest) markRead(cid);
+    if (box.list.at(-1)?.id !== newest) { markRead(cid); if (auSalon) renderHead(); }
   }
+  if (auSalon) { redireRobot(); if (document.hasFocus()) noterSiPresent(); }
 }
 // Salon général : les photos de ceux qui sont connectés, et leurs noms.
 function herePile(here) {
@@ -1170,11 +1182,12 @@ function renderHead() {
   const link = other ? h('button', { class: 'lien', onclick: () => showPerson(other.id) }, 'Voir la fiche')
     : c.kind === 'group' ? h('button', { class: 'lien', onclick: () => manageGroup(c) }, 'Gérer le groupe') : null;
   const autres = S.convs.reduce((n, x) => n + (x.id === c.id ? 0 : x.unread), 0);
-  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, ico('bulles'), mot('chat.conversations', 'Conversations'), badge(autres))),
+  head.replaceChildren(h('div', { class: 'cote-tete' }, backButton(), h('button', { class: 'contour autres', title: mot('chat.conversations', 'Conversations'), 'data-edit': 'texte:chat.conversations', onclick: () => go('messages') }, ico('bulles'), h('span', { class: 'libelle' }, mot('chat.conversations', 'Conversations')), badge(autres))),
     h('div', { class: `qui ${general ? 'salon-general' : ''}` }, here.length ? herePile(here) : convIcon(c), h('div', {}, h('h2', general ? { 'data-edit': 'reglage:salon' } : {}, other ? fullName(other) : convName(c)),
       h('p', { class: 'doux petit' }, other ? status(other.id) : [here.length > 0 && h('i', { class: 'point-vert', 'aria-hidden': 'true' }), h('span', { class: 'qui-lit', title: sub }, sub)], link))),
     h('button', { class: 'contour bouton-chercher', title: 'Chercher dans les messages', 'aria-label': 'Chercher dans les messages', 'data-edit': 'texte:chat.chercher', onclick: rechercheDialog }, ico('loupe'), h('span', { class: 'libelle' }, mot('chat.chercher', 'Chercher'))),
-    general && h('button', { class: 'contour bouton-place', 'aria-expanded': String(!(document.querySelector('.places-menu')?.hidden ?? true)), 'data-edit': 'texte:chat.place', onclick: () => basculerPlaces() }, ico('pin'), mot('chat.place', 'Place')),
+    ...(general ? [h('button', { class: 'contour bouton-place', 'aria-expanded': String(!(document.querySelector('.places-menu')?.hidden ?? true)), 'data-edit': 'texte:chat.place', onclick: () => basculerPlaces() }, ico('pin'), mot('chat.place', 'Place')),
+    h('button', { class: 'contour bouton-histo', 'aria-expanded': String(Boolean(S.tiroir)), onclick: () => basculerHistorique() }, ico('bulles'), 'Historique', !S.tiroir && badge(nouveauxHisto()))] : []),
     h('button', { class: 'bouton appeler', 'data-edit': 'texte:chat.appeler', onclick: (e) => run(e.currentTarget, () => joinCall(c.id, true)) }, glyph('telephone'), call?.cid === c.id ? 'En appel' : mot('chat.appeler', 'Appeler')));
 }
 function renderChat(page) {
@@ -1182,7 +1195,7 @@ function renderChat(page) {
   const input = h('textarea', { rows: 1, maxLength: 4000, placeholder: mot('chat.saisie', 'Écrire un message'), 'data-edit': 'texte:chat.saisie', 'aria-label': 'Écrire un message', value: S.drafts.get(cid) || '' });
   const grow = () => { input.style.height = 'auto'; input.style.height = `${input.scrollHeight + 2}px`; };
   const libelle = (key, def) => h('span', { class: 'libelle' }, mot(key, def));
-  const send = h('button', { class: 'bouton envoyer', type: 'submit', 'data-edit': 'texte:chat.envoyer' }, ico('envoyer'), mot('chat.envoyer', 'Envoyer'));
+  const send = h('button', { class: 'bouton envoyer', type: 'submit', title: mot('chat.envoyer', 'Envoyer'), 'data-edit': 'texte:chat.envoyer' }, ico('envoyer'), h('span', { class: 'envoyer-texte' }, mot('chat.envoyer', 'Envoyer')));
   const submit = () => {
     const body = input.value.trim();
     if (!body || send.disabled) return;
@@ -1208,11 +1221,13 @@ function renderChat(page) {
   const form = h('form', { class: 'ecrire', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, file, smiley, photo, vocal, send);
   const fil = [h('section', { class: 'fil', id: 'thread', 'aria-label': 'Messages', onscroll: (e) => { const el = e.target; stuck = el.scrollHeight - el.scrollTop - el.clientHeight < 80; } }),
     h('div', { class: 'reponse-a', id: 'reponse', hidden: true })];
-  // Le salon général : la pièce à gauche, les messages à droite.
+  // Le salon général : la pièce sur tout l'écran ; l'historique ne s'ouvre qu'à la demande.
   const general = cid === generalId();
-  page.replaceChildren(h('header', { class: 'tete', id: 'head' }), h('div', { id: 'banner' }),
-    ...(general ? [h('div', { class: 'salon-corps' }, pieceSalon(), h('div', { class: 'salon-messages' }, fil), menuPlaces())] : fil),
-    form);
+  if (general) arriverAuSalon();
+  const tete = h('header', { class: 'tete', id: 'head' }), bandeau = h('div', { id: 'banner' });
+  page.replaceChildren(...(general
+    ? [h('div', { class: `salon-corps ${S.tiroir ? 'avec-historique' : ''}` }, pieceSalon(), tete, bandeau, panneauHistorique(fil[0]), menuPlaces(), h('div', { class: 'salon-bas' }, fil[1], form))]
+    : [tete, bandeau, ...fil, form]));
   grow(); renderHead(); renderBanner(); renderThread(); paintReply(); stuck = true; input.focus();
   if (general) peindrePiece();
 }
@@ -1228,10 +1243,16 @@ function renderThread(older) {
   const fromBottom = el.scrollHeight - el.scrollTop;
   if (!box.list.length) return el.replaceChildren(h('div', { class: 'vide' }, h('h3', {}, 'Aucun message pour le moment'), h('p', {}, 'Écrivez le premier ci-dessous.')));
   const out = [];
-  if (!box.end) out.push(h('button', { class: 'lien plus', onclick: (e) => run(e.target, () => loadMessages(S.current, true)) }, 'Voir les messages plus anciens'));
-  let last = null;
   const general = S.current === generalId();
-  for (const m of box.list) {
+  // Au salon général : seulement ce qui s'est dit depuis mon dernier passage.
+  const liste = general ? box.list.filter(depuisPassage) : box.list;
+  if (general && S.tiroir && document.hasFocus()) S.vuHisto = box.list.at(-1).id;
+  const plusAnciens = !box.end && (!general || depuisPassage(box.list[0]));
+  if (plusAnciens) out.push(h('button', { class: 'lien plus', onclick: (e) => run(e.target, () => loadMessages(S.current, true)) }, 'Voir les messages plus anciens'));
+  else if (general && (liste.length < box.list.length || !box.end)) out.push(h('p', { class: 'doux petit avant' }, S.passage ? 'Les messages d’avant votre dernier passage ne sont pas affichés.' : 'Les messages de plus de 24 heures ne sont pas affichés.'));
+  if (!liste.length) out.push(h('div', { class: 'vide' }, h('h3', {}, 'Rien de nouveau'), h('p', {}, S.passage ? 'Aucun message depuis votre dernier passage.' : 'Aucun message ces dernières 24 heures.')));
+  let last = null;
+  for (const m of liste) {
     const newDay = !last || new Date(last.created_at).toDateString() !== new Date(m.created_at).toDateString();
     if (newDay) out.push(h('p', { class: 'jour' }, dayLabel(m.created_at)));
     const start = newDay || last.author_id !== m.author_id || last.robot !== m.robot || last.bot_name !== m.bot_name || new Date(m.created_at) - new Date(last.created_at) > 5 * 60000;
@@ -1422,7 +1443,7 @@ async function attachReply(cid, mid, to) {
 }
 function showQuoted(id) {
   const el = document.querySelector(`.msg[data-id="${Number(id)}"]`);
-  if (!el) return toast('Ce message est plus ancien : utilisez « Voir les messages plus anciens ».');
+  if (!el) return toast(S.current === generalId() ? 'Ce message date d’avant votre dernier passage.' : 'Ce message est plus ancien : utilisez « Voir les messages plus anciens ».');
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el.classList.add('repere');
   setTimeout(() => el.classList.remove('repere'), 1800);
@@ -1816,6 +1837,7 @@ function helpPage() {
       li('repondre', '«\u00a0Répondre\u00a0», sous un message, affiche ce message au-dessus de votre réponse : on sait à quoi vous répondez.'),
       li('annonce', '«\u00a0Annonce\u00a0», en haut de l’accueil, est le message important de la famille.'),
       li('chercher', '«\u00a0Chercher\u00a0», en haut d’une discussion, retrouve un mot dans tous les messages, même anciens.'),
+      fixe('Au salon général, «\u00a0Historique\u00a0» montre seulement ce qui s’est dit depuis votre dernier passage.'),
       fixe('Sondage : «\u00a0Sondage +\u00a0», sur l’accueil, pose une question à toute la famille. Pour répondre, touchez votre choix puis confirmez. Le vote est secret et définitif, et les pourcentages s’affichent à partir de 3 votes.'),
       fixe('Personne ne voit si vous avez lu un message.'),
       li('absent', 'Sous la photo d’une personne absente, on lit sa dernière connexion.'),
@@ -1829,6 +1851,8 @@ function helpPage() {
     part('avatars', 'Les avatars et le salon',
       li('avatar', 'Chacun a son personnage. Pour le changer, ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon avatar\u00a0». Sans photo de profil, c’est lui qui vous représente.'),
       li('piece', 'Dans le salon général, les personnes connectées sont dans la pièce. Le bouton «\u00a0Place\u00a0» permet de choisir où vous mettre.'),
+      li('glisser', 'Vous pouvez aussi déplacer votre personnage : gardez le bouton de la souris enfoncé dessus et lâchez-le sur une place libre.'),
+      li('robot', 'Le robot du salon dit à voix haute les messages de la famille : bon appétit, rappels, nouveaux sondages.'),
       li('bulles', 'Ce que quelqu’un écrit apparaît un instant au-dessus de son personnage.')),
     part('grands-jours', 'Les grands jours et les urgences',
       li('anniversaires', 'Le jour d’un anniversaire ou d’une fête du prénom, Cocoon le rappelle à toute la famille.'),
@@ -1972,7 +1996,7 @@ function settingsForm() {
   h('h3', {}, 'Réseaux sociaux proposés dans les fiches'),
   h('div', { class: 'options' }, RESEAUX.map(([k, label]) => option('checkbox', 'reseaux', k, setting('reseaux').includes(k), label))),
   err, h('div', { class: 'rang' }, save,
-    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille, logo et textes modifiés reprendront leur apparence de départ.', 'Revenir', async () => { await store({ salon: DEFAUTS.salon, fetes: S.settings.fetes === true }); closeDialog(); }) }, 'Réglages d’origine')));
+    h('button', { type: 'button', class: 'lien', onclick: () => confirmDialog('Revenir aux réglages d’origine ?', 'Titre, couleurs, police, taille, logo et textes modifiés reprendront leur apparence de départ.', 'Revenir', async () => { await store({ salon: DEFAUTS.salon, fetes: S.settings.fetes === true, ...(S.settings.robot ? { robot: S.settings.robot } : {}) }); closeDialog(); }) }, 'Réglages d’origine')));
   return form;
 }
 async function squareLogo(file, max = 55000) {

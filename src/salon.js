@@ -1,6 +1,6 @@
 'use strict';
-/* Le grand salon, une maison de plage à demi-niveaux : la pièce, chacun à sa place, les bulles et le menu « Place ». Personne ne se
-   déplace à la souris : on choisit sa place dans le menu. Chargé avant app.js : ici, seulement des déclarations.
+/* Le grand salon, une maison de plage à demi-niveaux : la pièce, chacun à sa place, les bulles et le menu « Place ». On choisit sa
+   place dans le menu, ou en faisant glisser son personnage à la souris. Chargé avant app.js : ici, seulement des déclarations.
    La pièce et les places sont fabriquées par build/salon/genere.py. */
 
 // Ordre dans lequel on installe ceux qui n'ont pas choisi : les onze premières se partagent les arrivants.
@@ -93,7 +93,8 @@ function presents() {
 function repartition(ids) {
   const demandes = ids.map((id) => ({ id, ...(id === S.me ? S.maPlace : S.places.get(id)) }))
     .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.id.localeCompare(b.id));
-  const prises = new Map(), sans = [];
+  // Le robot tient sa place : qui la voulait est installé ailleurs.
+  const prises = new Map([[robot().place, ROBOT]]), sans = [];
   for (const d of demandes) {
     if (Number.isInteger(d.place) && d.place >= 0 && d.place < SALON.places.length && !prises.has(d.place)) prises.set(d.place, d.id);
     else sans.push(d.id);
@@ -112,7 +113,8 @@ const lookDe = (p) => p.look || Avatar.hasard(empreinte(p.id));
 /* ---------- L'écran ---------- */
 // La pièce : une toile, et par-dessus les bulles, les noms et les zones à cliquer.
 function pieceSalon() {
-  return h('div', { class: 'salon-piece', id: 'piece' },
+  // Un clic à côté des personnages referme l'historique.
+  return h('div', { class: 'salon-piece', id: 'piece', onclick: (e) => { if (S.tiroir && !e.target.closest('button, p')) basculerHistorique(false); } },
     h('div', { class: 'piece' }, h('canvas', { class: 'piece-image', 'aria-hidden': 'true' }), h('div', { class: 'piece-calque' })));
 }
 // Le menu « Place » s'ouvre à la place des messages : la pièce et ses numéros restent entiers.
@@ -120,14 +122,17 @@ const menuPlaces = () => h('div', { class: 'places-menu', hidden: true });
 const placesMenu = () => document.querySelector('.places-menu');
 const pourcent = (x, y) => ({ left: `${(100 * x) / decor.W}%`, top: `${(100 * y) / decor.H}%` });
 function poser(el, styles) { Object.assign(el.style, styles); return el; }
-function peindrePiece() {
+// Pendant qu'on tient son personnage, rien n'est repeint sous la souris (sauf au moment de le prendre : « forcer »).
+function peindrePiece(forcer) {
   const racine = S && document.getElementById('piece');
-  if (!racine) return;
-  if (!decor) { chargerDecor().then(peindrePiece).catch(() => {}); return; }
+  if (!racine || (S.glisse && forcer !== true)) return;
+  if (!decor) { chargerDecor().then(() => peindrePiece()).catch(() => {}); return; }
   const prises = repartition(presents());
   const maintenant = Date.now();
   for (const [id, b] of S.bulles) if (b.fin <= maintenant) S.bulles.delete(id);
-  const occupants = [...prises].map(([place, id]) => ({ id, place, look: lookDe(person(id)), salut: Boolean(S.bulles.get(id)?.salut) }));
+  const r = robot();
+  const occupants = [...prises].filter(([, id]) => !(S.glisse && id === S.me))
+    .map(([place, id]) => ({ id, place, look: id === ROBOT ? r.look : lookDe(person(id)), salut: Boolean(S.bulles.get(id)?.salut) }));
   const { data, boites, W, H } = composer(occupants);
   const source = document.createElement('canvas');
   source.width = W; source.height = H;
@@ -141,53 +146,65 @@ function peindrePiece() {
   const marques = [];
   // Les plus bas d'abord : les bulles des personnes devant passent au-dessus.
   for (const b of boites.sort((a, c) => a.y1 - c.y1)) {
-    const p = person(b.id), moi = b.id === S.me, x = (b.x0 + b.x1) / 2;
-    const zone = h('button', { type: 'button', class: 'piece-zone', 'data-zone': b.id, title: moi ? 'Vous (changer de place)' : fullName(p), 'aria-label': moi ? 'Vous : changer de place' : fullName(p),
-      onclick: () => (moi ? basculerPlaces(true) : showPerson(b.id)) });
+    const estRobot = b.id === ROBOT, p = estRobot ? null : person(b.id), moi = b.id === S.me, x = (b.x0 + b.x1) / 2;
+    const titre = estRobot ? (S.admin ? `${r.nom} (régler le robot)` : r.nom) : moi ? 'Vous (cliquez pour changer de place, ou faites glisser)' : fullName(p);
+    const zone = h('button', { type: 'button', class: `piece-zone ${moi ? 'moi' : ''}`, 'data-zone': b.id, title: titre, 'aria-label': titre,
+      onclick: () => (estRobot ? (S.admin ? robotDialog() : basculerHistorique(true)) : moi ? basculerPlaces(true) : showPerson(b.id)),
+      onpointerdown: moi ? commencerGlisser : null });
     marques.push(poser(zone, { ...pourcent(b.x0, b.y0), width: `${(100 * (b.x1 - b.x0)) / W}%`, height: `${(100 * (b.y1 - b.y0)) / H}%` }));
     const bulle = S.bulles.get(b.id);
+    const qui = estRobot ? r.nom : moi ? 'Vous' : p.pseudo;
     const texte = bulle
-      ? h('p', { class: 'piece-bulle' }, h('strong', {}, `${moi ? 'Vous' : p.pseudo} : `), bulle.texte)
-      : h('p', { class: `piece-nom ${statusOf(b.id)}` }, h('i', { 'aria-hidden': 'true' }), moi ? 'Vous' : p.pseudo);
+      ? h('p', { class: `piece-bulle ${estRobot ? 'robot' : ''}`, title: 'Voir l’historique', onclick: () => basculerHistorique(true) }, h('strong', {}, `${qui} : `), bulle.texte)
+      : estRobot ? h('p', { class: 'piece-nom robot' }, h('span', { class: 'logo', 'aria-hidden': 'true' }), qui)
+        : h('p', { class: `piece-nom ${statusOf(b.id)}` }, h('i', { 'aria-hidden': 'true' }), qui);
     marques.push(poser(texte, pourcent(x, b.y0 - 2)));
   }
   calque.replaceChildren(...marques);
-  // Une bulle près d'un bord ne doit pas sortir de la pièce.
-  const cadre = calque.getBoundingClientRect();
+  // Une bulle près d'un bord ne doit pas sortir de l'écran (l'image déborde sur les côtés).
+  const cadre = racine.getBoundingClientRect();
   for (const el of calque.querySelectorAll('p')) {
     const r = el.getBoundingClientRect();
     const depasse = r.left < cadre.left ? cadre.left - r.left : r.right > cadre.right ? cadre.right - r.right : 0;
     if (depasse) el.style.marginLeft = `${depasse}px`;
   }
-  // Les prénoms ne se recouvrent pas : celui qui en gênerait un autre passe au-dessus.
+  // Les bulles ne se recouvrent pas entre elles, les prénoms non plus : celui qui en gênerait un autre passe au-dessus.
+  // Les bulles restent sous les boutons du haut ; les plus basses gardent leur place.
+  ecarter([...calque.querySelectorAll('.piece-bulle')].reverse(), cadre.top + 66, 8, 7);
+  ecarter(calque.querySelectorAll('.piece-nom'), cadre.top, 0, 1);
+  if (S.glisse) peindreDepose(prises);
+  else if (placesMenu() && !placesMenu().hidden) peindrePlaces(prises);
+}
+// marge : le décalage vers le haut déjà prévu par le style ; ecart : l'espace à laisser entre deux étiquettes.
+function ecarter(etiquettes, haut, marge, ecart) {
   const poses = [];
-  for (const el of calque.querySelectorAll('.piece-nom')) {
+  for (const el of etiquettes) {
     const r = el.getBoundingClientRect();
     let monte = 0;
     for (let essai = 0; essai < 6; essai++) {
       const gene = poses.find((o) => r.left < o.right && r.right > o.left && r.top - monte < o.bottom && r.bottom - monte > o.top);
-      if (!gene) break;
-      monte = r.bottom - gene.top + 1;
+      if (!gene || r.top - (r.bottom - gene.top + ecart) < haut) break;
+      monte = r.bottom - gene.top + ecart;
     }
-    if (monte) el.style.marginTop = `${-monte}px`;
+    if (monte) el.style.marginTop = `${-marge - monte}px`;
     poses.push({ left: r.left, right: r.right, top: r.top - monte, bottom: r.bottom - monte });
   }
-  if (placesMenu() && !placesMenu().hidden) peindrePlaces(prises);
 }
 /* Les bulles : ce que chacun vient d'écrire, quelques secondes au-dessus de sa tête. */
 function direDansLaPiece(messages) {
   if (!S) return;
   let nouveau = false;
   for (const m of messages) {
-    if (m.robot || m.deleted_at || !m.author_id) continue;
-    const brut = m.poll_id ? '📊 Nouveau sondage' : m.image_w ? '📷 Une photo' : m.audio_ms ? '🎤 Un message vocal' : sansMention(m.body);
-    const texte = [...brut].length > 70 ? `${[...brut].slice(0, 68).join('')}…` : brut;
-    S.bulles.set(m.author_id, { texte, fin: Date.now() + DUREE_BULLE, salut: /👋|\b(coucou|salut|bonjour|bonsoir)\b/i.test(brut) });
+    if (m.deleted_at || (!m.robot && !m.author_id)) continue;
+    const brut = m.poll_id && !m.robot ? '📊 Nouveau sondage' : m.image_w ? '📷 Une photo' : m.audio_ms ? '🎤 Un message vocal' : sansMention(m.body);
+    // Le robot a le droit d'en dire plus long, et plus longtemps.
+    const max = m.robot ? 140 : 70, duree = m.robot ? DUREE_ROBOT : DUREE_BULLE;
+    const texte = [...brut].length > max ? `${[...brut].slice(0, max - 2).join('')}…` : brut;
+    S.bulles.set(m.robot ? ROBOT : m.author_id, { texte, fin: Date.now() + duree, salut: /👋|\b(coucou|salut|bonjour|bonsoir)\b/i.test(brut) });
+    setTimeout(() => peindrePiece(), duree + 50);
     nouveau = true;
   }
-  if (!nouveau) return;
-  peindrePiece();
-  setTimeout(peindrePiece, DUREE_BULLE + 50);
+  if (nouveau) peindrePiece();
 }
 
 /* ---------- Le menu « Place » ---------- */
@@ -203,8 +220,11 @@ function basculerPlaces(ouvert) {
   const menu = placesMenu();
   if (!menu || !decor) return;
   const voulu = ouvert ?? menu.hidden;
+  if (voulu && S.tiroir) basculerHistorique(false);
   menu.hidden = !voulu;
   racine.classList.toggle('choisit', voulu);
+  // La pièce se resserre pour que le menu ne la cache pas.
+  racine.parentElement.classList.toggle('avec-places', voulu);
   document.querySelector('.bouton-place')?.setAttribute('aria-expanded', String(voulu));
   if (voulu) peindrePlaces(repartition(presents()));
   else racine.querySelectorAll('.piece-repere').forEach((el) => el.remove());
@@ -217,13 +237,88 @@ function peindrePlaces(prises) {
   const montrer = (i, oui) => calque.querySelector(`.piece-repere[data-repere="${i}"]`)?.classList.toggle('vise', oui);
   const lignes = SALON.places.map((p, i) => {
     const qui = prises.get(i), moi = qui === S.me, occupee = qui && !moi;
+    const nom = qui === ROBOT ? robot().nom : qui && nameOf(qui);
     const [x, y] = repere(i);
-    calque.append(poser(h('button', { type: 'button', class: `piece-repere ${moi ? 'mienne' : ''} ${occupee ? 'prise' : ''}`, 'data-repere': i, disabled: occupee, title: occupee ? `${p.nom} : ${nameOf(qui)}` : p.nom, 'aria-hidden': 'true', tabIndex: -1, onclick: () => choisirPlace(i) }, String(i + 1)), pourcent(x, y)));
+    calque.append(poser(h('button', { type: 'button', class: `piece-repere ${moi ? 'mienne' : ''} ${occupee ? 'prise' : ''}`, 'data-repere': i, disabled: occupee, title: occupee ? `${p.nom} : ${nom}` : p.nom, 'aria-hidden': 'true', tabIndex: -1, onclick: () => choisirPlace(i) }, String(i + 1)), pourcent(x, y)));
     return h('li', {}, h('button', { type: 'button', class: `place-choix ${moi ? 'mienne' : ''}`, 'data-place': i, disabled: occupee, onclick: () => choisirPlace(i),
       onmouseenter: () => montrer(i, true), onmouseleave: () => montrer(i, false), onfocus: () => montrer(i, true), onblur: () => montrer(i, false) },
-      h('span', { class: 'numero' }, String(i + 1)), h('span', { class: 'ou' }, p.nom), qui && h('span', { class: 'qui' }, moi ? 'Vous' : nameOf(qui))));
+      h('span', { class: 'numero' }, String(i + 1)), h('span', { class: 'ou' }, p.nom), qui && h('span', { class: 'qui' }, moi ? 'Vous' : nom)));
   });
   const liste = h('ol', {}, lignes);
   menu.replaceChildren(h('div', { class: 'places-tete' }, h('h3', {}, 'Choisir ma place'), h('button', { type: 'button', class: 'lien', onclick: () => basculerPlaces(false) }, 'Fermer')), liste);
   liste.scrollTop = defile;
+}
+
+/* ---------- Faire glisser son personnage ---------- */
+// On garde le bouton enfoncé sur son personnage, on l'amène sur une place libre, on lâche.
+function commencerGlisser(depart) {
+  if (depart.button !== 0 || !decor) return;
+  depart.preventDefault();
+  const suivre = (e) => {
+    if (!S?.glisse) {
+      if (Math.hypot(e.clientX - depart.clientX, e.clientY - depart.clientY) < 8) return; // un simple clic
+      prendrePersonnage();
+    }
+    deplacerPersonnage(e);
+  };
+  const finir = (e) => {
+    window.removeEventListener('pointermove', suivre);
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, finir);
+    window.removeEventListener('keydown', echap, true);
+    if (S?.glisse) lacherPersonnage(e.type === 'pointerup');
+  };
+  const echap = (e) => { if (e.key === 'Escape') { e.preventDefault(); finir(e); } };
+  window.addEventListener('pointermove', suivre);
+  for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, finir);
+  window.addEventListener('keydown', echap, true);
+}
+function prendrePersonnage() {
+  const racine = document.getElementById('piece');
+  basculerPlaces(false);
+  const d = dessin(lookDe(person(S.me)), 'debout', false, true);
+  const fantome = h('canvas', { class: 'piece-fantome', width: d.w, height: d.h, 'aria-hidden': 'true' });
+  fantome.getContext('2d').drawImage(toileDe(d), 0, 0);
+  const consigne = h('p', { class: 'piece-consigne', role: 'status' }, 'Gardez le bouton enfoncé, puis lâchez sur une place libre');
+  S.glisse = { d, fantome, consigne, cible: null };
+  racine.classList.add('glisse');
+  racine.append(fantome, consigne);
+  peindrePiece(true);
+}
+// Les places libres, en vert, et la marque de celle que je quitte.
+function peindreDepose(prises) {
+  const calque = document.querySelector('.piece-calque');
+  const mienne = [...prises].find(([, id]) => id === S.me)?.[0];
+  SALON.places.forEach((p, i) => {
+    if (prises.has(i)) return;
+    calque.append(poser(h('span', { class: 'piece-repere depose', 'data-depose': i, title: p.nom }, String(i + 1)), pourcent(...repere(i))));
+  });
+  if (mienne !== undefined) {
+    const p = SALON.places[mienne];
+    calque.append(poser(h('span', { class: 'piece-depart', 'aria-hidden': 'true' }), pourcent(...projeter(p.u, p.v, p.z))));
+  }
+}
+function deplacerPersonnage(e) {
+  const racine = document.getElementById('piece');
+  if (!racine) return;
+  const { d, fantome } = S.glisse;
+  const k = racine.querySelector('.piece').getBoundingClientRect().width / decor.W;
+  const cadre = racine.getBoundingClientRect();
+  Object.assign(fantome.style, { width: `${d.w * k}px`, height: `${d.h * k}px`, left: `${e.clientX - cadre.left - d.ax * k}px`, top: `${e.clientY - cadre.top - (d.ay + 10) * k}px` });
+  // La place libre la plus proche de la souris, si elle est assez près.
+  let cible = null, mieux = Math.max(44, 45 * k);
+  for (const el of racine.querySelectorAll('.piece-repere.depose')) {
+    const r = el.getBoundingClientRect();
+    const loin = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+    if (loin < mieux) { mieux = loin; cible = el; }
+  }
+  for (const el of racine.querySelectorAll('.piece-repere.depose')) el.classList.toggle('vise', el === cible);
+  S.glisse.cible = cible ? Number(cible.dataset.depose) : null;
+}
+function lacherPersonnage(valide) {
+  const { fantome, consigne, cible } = S.glisse;
+  S.glisse = null;
+  fantome.remove(); consigne.remove();
+  document.getElementById('piece')?.classList.remove('glisse');
+  if (valide && cible !== null) choisirPlace(cible);
+  else peindrePiece();
 }

@@ -594,27 +594,68 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: tex
 
 /* ---------- A.0 : le grand salon ---------- */
 .conversation.grand-salon { border: 0; }
-.salon-corps { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(290px, 1fr); }
-.salon-messages { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--ligne); }
-.salon-messages .fil { padding: 14px 14px; }
-.salon-piece { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; container-type: size; background: radial-gradient(80% 70% at 50% 45%, #ffffff0f, transparent 75%); }
-.piece { position: relative; width: min(100cqw, 100cqh * 960 / 766); aspect-ratio: 960 / 766; container-type: inline-size; }
-.piece-image { display: block; width: 100%; height: 100%; border-radius: 14px; }
+/* Le salon général : la pièce remplit l'écran, tout le reste flotte par-dessus. */
+.salon-corps { position: relative; flex: 1; min-height: 0; overflow: hidden; user-select: none; background: linear-gradient(#48a2e6 50%, #166a9c 50%); }
+.salon-piece { position: absolute; inset: 0; overflow: hidden; container-type: size; background: linear-gradient(#48a2e6 50%, #166a9c 50%); }
+.salon-corps.avec-places .salon-piece { right: 290px; }
+/* L'image déborde sur les côtés : la maison (960 sur 1840) reste toujours entière au milieu. */
+.piece { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100cqh * 1840 / 766, 100cqw * 1840 / 960); aspect-ratio: 1840 / 766; container-type: inline-size; }
+.piece-image { display: block; width: 100%; height: 100%; }
 .piece-calque { position: absolute; inset: 0; pointer-events: none; }
 .piece-zone { position: absolute; pointer-events: auto; border-radius: 40%; }
-.piece-nom, .piece-bulle { position: absolute; z-index: 2; margin: 0; transform: translate(-50%, -100%); white-space: nowrap; font-size: clamp(11px, 1.65cqw, 15px); }
+.piece-zone.moi { cursor: grab; touch-action: none; }
+.piece-nom, .piece-bulle { position: absolute; z-index: 2; margin: 0; transform: translate(-50%, -100%); white-space: nowrap; font-size: clamp(12px, 1cqw, 15px); }
 .piece-nom { display: flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 20px; background: #12182ad9; color: #fff; font-weight: 700; }
 .piece-nom i { width: 7px; height: 7px; border-radius: 50%; background: var(--vert); }
 .piece-nom.dnd i { background: var(--rouge); }
-.piece-bulle { z-index: 3; white-space: normal; width: max-content; max-width: min(46cqw, 300px); padding: 6px 12px; border-radius: 12px; border: 2px solid #1c2233; background: #fff; color: #1c2233; font-weight: 600; line-height: 1.3; box-shadow: 0 6px 14px #0006; margin-top: -8px; overflow-wrap: anywhere; }
+.piece-nom.robot { gap: 6px; padding: 2px 10px 2px 4px; background: var(--accent); color: var(--sur-accent); }
+.piece-nom.robot .logo { width: 19px; height: 19px; border-radius: 50%; background: url(cocon.svg) center / 66% 72% no-repeat #161d2b; }
+.piece-bulle { z-index: 3; white-space: normal; width: max-content; max-width: 280px; padding: 6px 12px; border-radius: 12px; border: 2px solid #1c2233; background: #fff; color: #1c2233; font-weight: 600; line-height: 1.3; box-shadow: 0 6px 14px #0006; margin-top: -8px; overflow-wrap: anywhere; pointer-events: auto; cursor: pointer; user-select: none; }
 .piece-bulle strong { font-weight: 800; }
-.piece-bulle::after { content: ''; position: absolute; left: 50%; top: 100%; width: 10px; height: 10px; margin: -4px 0 0 -6px; background: #fff; border: solid #1c2233; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.piece-repere { position: absolute; z-index: 4; pointer-events: auto; display: grid; place-items: center; width: clamp(18px, 3cqw, 28px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #1c2233; background: var(--accent); color: var(--sur-accent); font-weight: 800; font-size: clamp(10px, 1.5cqw, 13px); text-align: center; }
+.piece-bulle::after { content: ''; position: absolute; left: 50%; top: 100%; width: 10px; height: 10px; margin: -4px 0 0 -6px; background: inherit; border: solid #1c2233; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.piece-bulle.robot { max-width: 310px; border: 3px solid #e0a52e; background: #fff7e0; }
+.piece-bulle.robot::after { border-color: #e0a52e; border-width: 0 3px 3px 0; }
+.piece-repere { position: absolute; z-index: 4; pointer-events: auto; display: grid; place-items: center; width: clamp(20px, 1.6cqw, 28px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: 2px solid #1c2233; background: var(--accent); color: var(--sur-accent); font-weight: 800; font-size: clamp(11px, .8cqw, 13px); text-align: center; }
 .piece-repere.prise { background: #6b7285; color: #fff; }
 .piece-repere.mienne { background: #4fd67e; }
 .piece-repere.vise { transform: translate(-50%, -50%) scale(1.45); box-shadow: 0 0 0 4px #ffffff70; }
 .salon-piece.choisit .piece-nom, .salon-piece.choisit .piece-bulle { opacity: .25; }
-.places-menu { position: absolute; z-index: 6; grid-column: 2; grid-row: 1; inset: 10px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--carte) 96%, transparent); border: 1px solid var(--ligne-forte); box-shadow: 0 14px 30px #0008; }
+/* On tient son personnage : les places libres en vert, la plus proche en grand. */
+.salon-piece.glisse, .salon-piece.glisse * { cursor: grabbing; }
+.salon-piece.glisse .piece-bulle { opacity: .3; }
+.piece-repere.depose { width: clamp(26px, 2cqw, 34px); border: 3px solid #fff; background: #1f9d57d9; color: #fff; box-shadow: 0 0 0 5px #7dffb044, 0 3px 10px #0007; }
+.piece-repere.depose.vise { background: var(--accent); color: var(--sur-accent); transform: translate(-50%, -50%) scale(1.7); box-shadow: 0 0 0 6px #ffc24b55, 0 4px 14px #0008; }
+.piece-depart { position: absolute; z-index: 3; width: 3cqw; max-width: 56px; aspect-ratio: 2.2; transform: translate(-50%, -50%); border: 3px dashed #fff; border-radius: 50%; }
+.piece-fantome { position: absolute; z-index: 6; left: -999px; image-rendering: pixelated; pointer-events: none; opacity: .92; filter: drop-shadow(0 14px 8px #0007); }
+.piece-consigne { position: absolute; z-index: 6; left: 50%; top: 68px; transform: translateX(-50%); margin: 0; padding: 7px 20px; border-radius: 30px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--fond) 95%, transparent); font-weight: 700; font-size: 14.5px; white-space: nowrap; pointer-events: none; }
+/* L'en-tête flotte sur le ciel. */
+.salon-corps > .tete { position: absolute; z-index: 5; top: 0; left: 0; right: 0; gap: 9px; padding: 10px 14px; border: 0; background: none; pointer-events: none; }
+.salon-corps > .tete > * { pointer-events: auto; }
+.salon-corps > .tete .cote-tete { gap: 9px; }
+.salon-corps > .tete .contour, .salon-corps > .tete .qui { min-height: 42px; border-radius: 8px; border: 1px solid #ffffff2a; background: color-mix(in srgb, var(--fond) 91%, transparent); box-shadow: 0 6px 16px #0003; }
+.salon-corps > .tete .contour:hover:not(:disabled) { background: var(--survol); }
+.salon-corps > .tete .qui { flex: 0 1 auto; margin-right: auto; padding: 2px 14px 2px 8px; }
+.salon-corps > .tete .qui-lit { max-width: 260px; }
+.salon-corps > .tete .appeler { min-height: 42px; box-shadow: 0 6px 16px #0003; }
+.salon-corps > .tete .bouton-histo { display: inline-flex; align-items: center; gap: 8px; border: 2px solid var(--accent); color: var(--accent); }
+.salon-corps > .tete .bouton-histo[aria-expanded="true"], .salon-corps > .tete .bouton-histo[aria-expanded="true"]:hover:not(:disabled) { background: var(--accent); color: var(--sur-accent); }
+.salon-corps > #banner { position: absolute; z-index: 5; top: 64px; left: 0; right: 0; }
+/* L'historique, fermé tant qu'on ne le demande pas. */
+.salon-messages.tiroir { position: absolute; z-index: 8; top: 62px; right: 10px; bottom: 10px; width: min(430px, 46%); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--fond); border: 2px solid var(--accent); border-radius: 12px; box-shadow: 0 14px 34px #0008; user-select: text; }
+.salon-messages.tiroir[hidden] { display: none; }
+.tiroir-tete { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--trait); }
+.tiroir-tete h3 { font-size: 19px; }
+.tiroir-fermer { margin-left: auto; padding: 0 8px; font-size: 28px; line-height: 1; color: var(--doux); }
+.tiroir-fermer:hover { color: var(--encre); }
+.salon-messages .fil { padding: 14px; }
+.fil .avant { text-align: center; margin-bottom: 12px; }
+/* La saisie flotte en bas à gauche, sur la mer. */
+.salon-bas { position: absolute; z-index: 5; left: 14px; bottom: 12px; width: min(690px, max(42%, 480px)); }
+.salon-corps.avec-historique .salon-bas { width: min(690px, max(42%, 480px), calc(100% - min(430px, 46%) - 36px)); }
+.salon-bas .ecrire { margin: 0; border-radius: 12px; background: color-mix(in srgb, var(--carte) 95%, transparent); box-shadow: 0 10px 26px #0006; }
+.salon-bas .reponse-a { margin-bottom: 6px; padding: 7px 14px; border-radius: 10px; background: color-mix(in srgb, var(--carte) 95%, transparent); box-shadow: 0 6px 16px #0004; }
+.places-menu { position: absolute; z-index: 6; top: 62px; right: 10px; bottom: 10px; width: 270px; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--carte) 96%, transparent); border: 1px solid var(--ligne-forte); box-shadow: 0 14px 30px #0008; }
+.places-menu[hidden] { display: none; }
 .places-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .places-tete h3 { font-size: 15px; }
 .places-menu ol { margin: 0; padding: 0; list-style: none; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); align-content: start; gap: 2px 8px; }
@@ -626,7 +667,11 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: tex
 .place-choix:disabled .numero { background: #6b7285; color: #fff; }
 .place-choix .ou { flex: 1; min-width: 0; }
 .place-choix .qui { flex: none; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--doux); font-size: 12px; }
-@media (max-width: 1000px) { .conversation.grand-salon .tete .qui p .qui-lit { max-width: 190px; } .conversation.grand-salon .tete .retour, .conversation.grand-salon .tete .autres { padding-inline: 8px; } }
+/* Fenêtres étroites : des boutons sans texte, pour que tout tienne. */
+@media (max-width: 1400px) { .salon-bas .ecrire .libelle { display: none; } }
+@media (max-width: 1000px) { .salon-bas .ecrire .envoyer-texte { display: none; } }
+@media (max-width: 1180px) { .salon-corps > .tete .cote-tete .libelle { display: none; } .salon-corps > .tete .qui-lit { max-width: 170px; } }
+@media (max-width: 1000px) { .salon-corps > .tete .pile { display: none; } .salon-corps > .tete .qui-lit { max-width: 110px; } .salon-corps > .tete .contour { padding-inline: 10px; } }
 
 /* ---------- A.0 : annonce, anniversaires, grande fenêtre, urgence ---------- */
 .cartes > .carte-annonce { grid-column: 1 / -1; }
@@ -721,3 +766,21 @@ dialog .entree.urgence { width: 100%; }
 .trouve .qui { display: flex; justify-content: space-between; gap: 12px; }
 .trouve .quoi { overflow-wrap: anywhere; line-height: 1.4; }
 .trouve mark { background: var(--accent); color: var(--sur-accent); border-radius: 3px; padding: 0 2px; }
+/* Le réglage du robot */
+dialog.large-robot { width: min(880px, calc(100vw - 40px)); }
+dialog.large-perso { width: min(960px, calc(100vw - 40px)); }
+.robot-reglage { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 20px; }
+.robot-portrait { align-self: start; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--fond); }
+.robot-apercu { width: 100%; height: 230px; object-fit: contain; image-rendering: pixelated; }
+.robot-portrait .bouton { min-height: 38px; font-size: 14px; }
+.robot-champs { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.robot-champs h3 { font-size: 14px; margin-bottom: 5px; }
+.robot-dire { display: flex; gap: 10px; }
+.robot-dire input { flex: 1; min-width: 0; margin: 0; }
+.robot-dire .bouton { min-height: 40px; font-size: 14px; white-space: nowrap; }
+.robot-programmes { max-height: 156px; overflow: auto; border-radius: 10px; background: var(--fond); }
+.robot-programmes > div { display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-bottom: 1px solid #ffffff14; font-size: 14px; }
+.robot-programmes strong { flex: none; min-width: 58px; color: var(--accent); }
+.robot-programmes span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.robot-programmes .pause { opacity: .7; }
+@media (max-width: 760px) { .robot-reglage { grid-template-columns: 1fr; } }

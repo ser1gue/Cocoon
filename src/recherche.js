@@ -38,7 +38,12 @@ function rechercheDialog() {
     } catch { if (moi === tour) info.textContent = 'La recherche n’a pas pu se faire. Vérifiez la connexion, puis réessayez.'; return; }
     if (moi !== tour || S !== state) return;
     info.textContent = !rows.length ? 'Aucun message trouvé.' : rows.length === 1 ? '1 message trouvé' : rows.length < RESULTATS_MAX ? `${rows.length} messages trouvés` : `Les ${RESULTATS_MAX} messages les plus récents. Précisez le mot pour remonter plus loin.`;
-    liste.replaceChildren(...rows.map((m) => h('button', { type: 'button', class: 'trouve', 'data-trouve': m.id, onclick: () => { closeDialog(); montrerMessage(cid, m.id); } },
+    // Au salon général, un message d'avant mon dernier passage se lit ici : on n'y retourne pas dans la discussion.
+    const ouvrir = (m, el) => {
+      if (cid !== generalId() || depuisPassage(m)) { closeDialog(); montrerMessage(cid, m.id); }
+      else el.querySelector('.quoi').replaceChildren(sansMention(m.body));
+    };
+    liste.replaceChildren(...rows.map((m) => h('button', { type: 'button', class: 'trouve', 'data-trouve': m.id, onclick: (e) => ouvrir(m, e.currentTarget) },
       h('span', { class: 'qui' }, h('strong', {}, sender(m)), h('time', { class: 'doux petit' }, `${dateTrouvee(m.created_at)}, ${hour(m.created_at)}`)),
       h('span', { class: 'quoi' }, extraitTrouve(m.body, motif)))));
   }
@@ -56,6 +61,7 @@ async function montrerMessage(cid, id) {
     while (S === state && S.current === cid && !charge() && !S.msgs.get(cid)?.end) await loadMessages(cid, true);
   } catch { return toast('Impossible de remonter jusqu’à ce message. Vérifiez la connexion.'); }
   if (S !== state || S.current !== cid) return;
+  if (cid === generalId()) basculerHistorique(true);
   stuck = false;
   showQuoted(id);
 }

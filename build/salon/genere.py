@@ -18,8 +18,12 @@ from PIL import Image  # noqa: E402
 import maison  # noqa: E402
 import grand as g  # noqa: E402
 import propositions as p  # noqa: E402
+from mer import ciel_et_mer  # noqa: E402
 
 SORTIE = os.path.join(ICI, '..', '..', 'src', 'salon')
+# La maison reste au milieu ; le ciel et la mer débordent de chaque côté pour remplir les grands écrans.
+LARGE = 1840
+MARGE = (LARGE - maison.W) // 2
 
 # Les places, dans l'ordre du menu « Place » : nom, puis le point (u, v) où maison.py installe quelqu'un.
 REPERES = [
@@ -78,7 +82,8 @@ def principal():
     p._assis, p._debout = assis, debout
     maison.baigneur = baigneur
     maison.PLEIN = True          # toutes les places doivent être relevées, même les sièges vides
-    fond = maison.dessiner(maison.Tropical())
+    maison.Tropical.fond = lambda self: setattr(g, 'fond', Image.new('RGBA', (maison.W, maison.H), (0, 0, 0, 0)))
+    maison_seule = maison.dessiner(maison.Tropical())
     Image.Image.alpha_composite = vrai_compose
 
     liste = []
@@ -102,9 +107,14 @@ def principal():
         plans += (dernier > s).astype(np.uint8)
 
     os.makedirs(SORTIE, exist_ok=True)
+    fond = ciel_et_mer(LARGE, MARGE)
+    fond.alpha_composite(maison_seule, (MARGE, 0))
     fond.convert('RGB').save(os.path.join(SORTIE, 'salon.png'))
-    Image.fromarray(plans, 'L').save(os.path.join(SORTIE, 'plans.png'))
-    salon = {'largeur': maison.W, 'hauteur': maison.H, 'ox': maison.OX, 'oy': maison.OY0, 'places': [
+    large = np.zeros((maison.H, LARGE), np.uint8)
+    large[:, MARGE:MARGE + maison.W] = plans
+    Image.fromarray(large, 'L').save(os.path.join(SORTIE, 'plans.png'))
+    # « maison » : la largeur à garder toujours visible, au milieu de l'image.
+    salon = {'largeur': LARGE, 'maison': maison.W, 'hauteur': maison.H, 'ox': maison.OX + MARGE, 'oy': maison.OY0, 'places': [
         {k: q[k] for k in ('nom', 'pose', 'u', 'v', 'z', 'miroir', 'ombre', 'ordre')} for q in liste]}
     with open(os.path.join(SORTIE, 'places.js'), 'w', encoding='utf-8') as f:
         f.write("'use strict';\n// Fabriqué par build/salon/genere.py.\nwindow.SALON = " + json.dumps(salon, ensure_ascii=False, separators=(',', ':')) + ';\n')

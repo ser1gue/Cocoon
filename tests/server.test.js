@@ -418,3 +418,15 @@ test('version A.0 : avatar, date de naissance, sondages pour tous, fête du pré
   assert.equal(sql("select count(*) from private.fete_de('Moumoune', 'Moumoune')"), '0');
   for (const f of ['run_fetes', 'fete_de']) assert.equal(sql(`select has_function_privilege('authenticated', oid, 'execute') from pg_proc where proname = '${f}'`), 'f', f);
 });
+
+test('le robot du salon : « Dire maintenant » réservé à l’administrateur', async () => {
+  const chef = boss, lulu = await join('Lulu');
+  const general = (await chef.from('conversations').select('id').eq('kind', 'general').single()).data.id;
+  assert.ok((await lulu.rpc('admin_bot_say', { said: 'pirate' })).error);
+  assert.ok((await make().rpc('admin_bot_say', { said: 'pirate' })).error);
+  assert.ok((await chef.rpc('admin_bot_say', { said: '   ' })).error);
+  assert.ifError((await chef.rpc('admin_set_settings', { new_data: { title: 'Cocoon', robot: { nom: 'Pépin', place: 9 } } })).error);
+  assert.ifError((await chef.rpc('admin_bot_say', { said: '  Repas dimanche  ' })).error);
+  const m = (await lulu.from('messages').select('body, robot, bot_name, author_id').eq('conversation_id', general).order('id', { ascending: false }).limit(1).single()).data;
+  assert.deepEqual(m, { body: 'Repas dimanche', robot: true, bot_name: 'Pépin', author_id: null });
+});

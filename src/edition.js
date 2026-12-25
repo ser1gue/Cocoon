@@ -81,7 +81,7 @@ function toggleEdition() {
 function redraw() {
   if (!S) return;
   cacherCrayon();
-  if (S.view === 'chat') { renderHead(); renderThread(); const input = document.querySelector('.ecrire textarea'); if (input) input.placeholder = mot('chat.saisie', 'Écrire un message'); } else renderPage();
+  if (S.view === 'chat') { renderHead(); renderThread(); peindrePiece(); const input = document.querySelector('.ecrire textarea'); if (input) input.placeholder = mot('chat.saisie', 'Écrire un message'); } else renderPage();
 }
 
 function modifier(cle) {
@@ -97,11 +97,11 @@ function modifier(cle) {
 }
 
 // Une fenêtre avec un formulaire : « Annuler » et « Enregistrer », l'erreur affichée au-dessus.
-function editDialog(title, fields, save, extra) {
+function editDialog(title, fields, save, extra, annuler) {
   const err = h('p', { class: 'erreur', role: 'alert' });
   const ok = h('button', { class: 'bouton', type: 'submit' }, ico('coche'), 'Enregistrer');
   const form = h('form', { class: 'edition-fiche', onsubmit: (e) => { e.preventDefault(); run(ok, () => save(form), err); } },
-    ...fields, err, h('div', { class: 'fin' }, extra, fermer('Annuler'), ok));
+    ...fields, err, h('div', { class: 'fin' }, extra, fermer('Annuler', annuler || closeDialog), ok));
   openDialog(title, form);
   form.querySelector('input:not([type=radio]):not([type=file]), textarea')?.focus();
   return err;
@@ -261,11 +261,13 @@ function botsPage() {
   return h('div', { class: 'contenu' },
     h('section', { class: 'bloc' },
       h('p', {}, 'Un bot écrit tout seul dans le salon général : à des heures choisies, ou quand un sondage est lancé. Il parle même quand votre ordinateur est éteint.'),
-      h('div', {}, h('button', { type: 'button', class: 'bouton nouveau-bot', onclick: () => botDialog() }, ico('plus'), 'Nouveau bot')),
+      h('div', { class: 'rang' }, h('button', { type: 'button', class: 'bouton nouveau-bot', onclick: () => botDialog() }, ico('plus'), 'Nouveau bot'),
+        h('button', { type: 'button', class: 'bouton second regler-robot', onclick: () => robotDialog() }, ico('robot'), 'Le robot du salon')),
       err, list));
 }
 
-function botDialog(b) {
+// « retour » : revenir d'où l'on vient (le réglage du robot) au lieu de la page des bots. « nom » : le nom proposé à un nouveau bot.
+function botDialog(b, retour, nom) {
   const radio = (name, value, checked, ...content) => h('label', { class: 'option' }, h('input', { type: 'radio', name, value, checked }), ...content);
   const times = h('div', { class: 'heures' });
   const addTime = (value) => times.append(h('input', { type: 'time', name: 'heure', value: value || '12:00', 'aria-label': 'Heure' }));
@@ -277,7 +279,7 @@ function botDialog(b) {
   when.addEventListener('change', (e) => show(e.target.value === 'sondage'));
   show(Boolean(b?.on_poll));
   editDialog(b ? 'Modifier le bot' : 'Nouveau bot', [
-    field('Nom du bot', { name: 'nom', required: true, maxLength: 24, value: b?.name || '', placeholder: 'Anniversaires' }),
+    field('Nom du bot', { name: 'nom', required: true, maxLength: 24, value: b?.name || nom || '', placeholder: 'Anniversaires' }),
     h('div', {}, h('h3', {}, 'Son image'), h('div', { class: 'options tetes' }, TETES.map((s) => radio('tete', s, s === (b?.emoji || ''), teteBot(s))))),
     champSmileys(field('Ce qu’il écrit', { name: 'dit', rows: 3, required: true, maxLength: 500, value: b?.message || '' }, 'Pour un sondage, la question est ajoutée à la suite.')),
     h('div', {}, h('h3', {}, 'Quand parle-t-il ?'), when),
@@ -287,6 +289,8 @@ function botDialog(b) {
     const chosen = poll ? [] : [...new Set(f.getAll('heure').filter(Boolean).map(arrondi))];
     if (!poll && !chosen.length) throw problem('Choisissez au moins une heure.');
     await rpc('admin_save_bot', { bot: { ...(b ? { id: b.id, active: b.active } : {}), name: f.get('nom').trim(), emoji: f.get('tete') || '', message: f.get('dit').trim(), on_poll: poll, times: chosen } });
-    closeDialog(); toast(b ? 'Bot enregistré' : 'Bot créé'); renderPage();
-  });
+    toast(b ? 'Bot enregistré' : 'Bot créé');
+    if (retour) return retour();
+    closeDialog(); renderPage();
+  }, undefined, retour);
 }

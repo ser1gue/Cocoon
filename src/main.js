@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, protocol, net, shell, ipcMain, session, nativeTheme, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -99,6 +99,8 @@ if (!app.isPackaged || app.requestSingleInstanceLock()) {
         || (permission === 'media' && details.mediaTypes?.length > 0 && details.mediaTypes.every((t) => t === 'audio'))));
 
     ipcMain.on('config', (e) => { e.returnValue = { url: SERVER, key: KEY, version: app.getVersion(), nomVersion }; });
+    // Depuis combien de secondes personne n'a touché à l'ordinateur (pour l'historique du salon).
+    ipcMain.handle('inactif', () => powerMonitor.getSystemIdleTime());
     // Pastille sur l'icône : chiffre du Dock sur Mac, petite image rouge sur Windows.
     ipcMain.on('unread', (_e, count, quiet, dot) => {
       const n = Number(count) || 0;
