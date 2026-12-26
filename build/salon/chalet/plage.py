@@ -9,7 +9,7 @@ import numpy as np
 from PIL import ImageDraw
 
 from decor import *  # noqa: F401,F403
-from rendu import rendre, ciel_et_mer, ecume, panneau, fumee, flocons, VITRE
+from rendu import rendre, sur_image, ciel_et_mer, ecume, panneau, fumee, flocons, VITRE
 
 s = Salle(960, 436)
 ROCHE, ROCHE_F = (142, 138, 166), (112, 108, 140)
@@ -510,14 +510,12 @@ img = rendre(s, np.asarray(fond.convert('RGB')))
 d_ = ImageDraw.Draw(img)
 (a, b, c), (e, f, g) = CABLE
 for dz in (0, 7):
-    d_.line([s.P(a, b, c - dz), s.P(e, f, g - dz)], fill=(44, 34, 56), width=2)
+    d_.line([sur_image(s, a, b, c - dz), sur_image(s, e, f, g - dz)], fill=(44, 34, 56))
 for u, v in CHEMINEES:
-    x, y = s.P(u, v, F + 138)
-    img = fumee(img, x, y, ((0, -5, 7), (7, -18, 9), (17, -30, 11), (31, -40, 13)))
-x, y = s.P(BU, BV, 26)
-img = fumee(img, x, y, ((-20, -30, 7), (-6, -46, 6), (14, -50, 8), (26, -30, 6)), 150).convert('RGB')
-panneau(img, s, 'v', UM, V1 + 24, F + 13, 'CHALET COCOON', 2, fonds=(128, 80, 50))
-img = flocons(img, 7, 210)
+    img = fumee(img, s, u, v, F + 138, ((0, -5, 7), (7, -18, 9), (17, -30, 11), (31, -40, 13)))
+img = fumee(img, s, BU, BV, 26, ((-20, -30, 7), (-6, -46, 6), (14, -50, 8), (26, -30, 6)), 150).convert('RGB')
+panneau(img, s, 'v', UM, V1 + 24, F + 13, 'CHALET COCOON')
+img = flocons(img, 7, 165)
 
 BIENTOT = (('Télécabine', (CU, CV, 150)), ('Luge', (LU, LV_, -12)), ('Patinoire', (KU1 - 6, KV1 + 16, -10)),
            ('Pêche', (MU1 - 8, MV0, 108)), ('Vin chaud', (HU, HV, 132)), ('Bain nordique', (BU + 40, BV + 40, -8)))

@@ -184,7 +184,8 @@ def exporter(s, img, dossier, fichier, **salle):
     plans = np.zeros(prof.shape + (3,), np.uint8)
     plans[..., 0], plans[..., 1] = prof >> 8, prof & 255
     Image.fromarray(plans).save(os.path.join(dossier, f'{fichier}-plans.png'))
-    salle.update(largeur=W, hauteur=H, ox=s.ox, oy=s.oy, zh=ZH)
+    # pas : la taille d'un pixel de l'image, en unités de la salle
+    salle.update(largeur=W, hauteur=H, pas=W / prof.shape[1], ox=s.ox, oy=s.oy, zh=ZH)
     with open(os.path.join(dossier, f'{fichier}.json'), 'w', encoding='utf-8') as f:
         json.dump(salle, f, ensure_ascii=False, separators=(',', ':'))
 

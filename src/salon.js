@@ -5,10 +5,10 @@
 
 const DUREE_BULLE = 9000;
 const ARRIVEE = 'accueil';           // la salle où l'on entre, et celle du robot
-const TAILLE = 0.75;                 // un pixel de personnage, en pixels de décor (les personnages sont dessinés sur le décor doublé)
+const AGRANDI = 2;                   // la toile est plus grande que l'image, pour que ses pixels restent nets
 const salleValide = (s) => Object.hasOwn(SALLES, s);
 
-const decorsPromis = new Map(), decors = new Map(); // salle → { piece, profondeur, W, H } une fois les images chargées
+const decorsPromis = new Map(), decors = new Map(); // salle → { piece, profondeur, W, H } une fois les images chargées (W, H : en pixels de l'image)
 const image = (src) => new Promise((done, fail) => { const i = new Image(); i.onload = () => done(i); i.onerror = () => fail(new Error(src)); i.src = src; });
 function lire(img) {
   const c = document.createElement('canvas');
@@ -30,59 +30,49 @@ function chargerDecor(salle) {
   return decorsPromis.get(salle);
 }
 
-// Un point d'une salle (u, v sur le sol, z en hauteur) sur son image.
+// Un point d'une salle (u, v sur le sol, z en hauteur), en unités de la salle. Un pixel de l'image couvre « pas » unités.
 const projeter = (s, u, v, z) => [s.ox + u - v, s.oy + (u + v) / 2 - z];
 
 // L'ombre ronde sous les pieds de ceux qui sont debout, seulement sur le sol à leur hauteur.
 function ombrer(ctx, decor, s, p) {
-  const [cx, cy] = projeter(s, p.u + 2, p.v + 2, p.z);
-  for (let y = Math.max(0, Math.floor(cy) - 12); y < Math.min(decor.H, cy + 13); y++) {
-    for (let x = Math.max(0, Math.floor(cx) - 20); x < Math.min(decor.W, cx + 21); x++) {
-      const dx = x + 0.5 - s.ox, somme = 2 * (y + 0.5 - s.oy + p.z);
-      if (Math.hypot((somme + dx) / 2 - p.u - 2, (somme - dx) / 2 - p.v - 2) >= 11) continue;
-      if (Math.abs(decor.profondeur[y * decor.W + x] - (s.zh - p.z)) <= 3) ctx.fillRect(x * 2, y * 2, 2, 2);
+  const [cx, cy] = projeter(s, p.u + 2, p.v + 2, p.z), R = 14;
+  for (let y = Math.max(0, Math.floor((cy - R) / s.pas)); y < Math.min(decor.H, (cy + R) / s.pas); y++) {
+    for (let x = Math.max(0, Math.floor((cx - 2 * R) / s.pas)); x < Math.min(decor.W, (cx + 2 * R) / s.pas); x++) {
+      const dx = (x + 0.5) * s.pas - s.ox, somme = 2 * ((y + 0.5) * s.pas - s.oy + p.z);
+      if (Math.hypot((somme + dx) / 2 - p.u - 2, (somme - dx) / 2 - p.v - 2) >= R) continue;
+      if (Math.abs(decor.profondeur[y * decor.W + x] - (s.zh - p.z)) <= 3) ctx.fillRect(x, y, 1, 1);
     }
   }
 }
-// Pose un personnage (agrandi ×1,5 sans lissage) sur le décor doublé, caché là où le décor passe devant lui. Rend son rectangle.
+// Pose un personnage sur le décor (un point de son dessin = un pixel de l'image), caché là où le décor passe devant lui. Rend son rectangle, en unités de la salle.
 function poserPersonnage(ctx, decor, s, p, d) {
   const [sx, sy] = projeter(s, p.u, p.v, p.z + (p.pose === 'assis' ? 3 : 0));
-  const w = Math.floor(d.w * 1.5), ht = Math.floor(d.h * 1.5);
-  const x0 = Math.round(sx * 2 - d.ax * 1.5), y0 = Math.round(sy * 2 - d.ay * 1.5);
-  const calque = new ImageData(w, ht);
-  let gauche = w, droite = 0, haut = ht, bas = 0;
-  for (let y = 0; y < ht; y++) {
+  const x0 = Math.round(sx / s.pas - d.ax), y0 = Math.round(sy / s.pas - d.ay);
+  const calque = new ImageData(d.w, d.h);
+  let gauche = d.w, droite = 0, haut = d.h, bas = 0;
+  for (let y = 0; y < d.h; y++) {
     const Y = y0 + y;
     // La profondeur du personnage sur cette ligne ; « avant » le fait passer devant ce qu'il touche (son siège).
-    const devant = (Y + 0.5) / 2 - s.oy + s.zh - (p.u + p.v) / 2 - p.avant;
-    const ligne = Math.floor((2 * y + 1) / 3) * d.w;
-    for (let x = 0; x < w; x++) {
-      const k = (ligne + Math.floor((2 * x + 1) / 3)) * 4;
+    const devant = (Y + 0.5) * s.pas - s.oy + s.zh - (p.u + p.v) / 2 - p.avant;
+    for (let x = 0; x < d.w; x++) {
+      const k = (y * d.w + x) * 4;
       if (d.data[k + 3] <= 115) continue;
       if (x < gauche) gauche = x; if (x > droite) droite = x; if (y < haut) haut = y; if (y > bas) bas = y;
       const X = x0 + x;
-      if (X < 0 || X >= decor.W * 2 || Y < 0 || Y >= decor.H * 2 || devant >= decor.profondeur[(Y >> 1) * decor.W + (X >> 1)]) continue;
-      const i = (y * w + x) * 4;
-      calque.data[i] = d.data[k];
-      calque.data[i + 1] = d.data[k + 1];
-      calque.data[i + 2] = d.data[k + 2];
-      calque.data[i + 3] = 255;
+      if (X < 0 || X >= decor.W || Y < 0 || Y >= decor.H || devant >= decor.profondeur[Y * decor.W + X]) continue;
+      calque.data.set(d.data.subarray(k, k + 4), k);
     }
   }
-  const toile = document.createElement('canvas');
-  toile.width = w; toile.height = ht;
-  toile.getContext('2d').putImageData(calque, 0, 0);
-  ctx.drawImage(toile, x0, y0);
-  // En pixels de décor.
-  return { x0: (x0 + gauche) / 2, y0: (y0 + haut) / 2, x1: (x0 + droite + 1) / 2, y1: (y0 + bas + 1) / 2 };
+  ctx.drawImage(toileDe({ data: calque.data, w: d.w, h: d.h }), x0, y0);
+  return { x0: (x0 + gauche) * s.pas, y0: (y0 + haut) * s.pas, x1: (x0 + droite + 1) * s.pas, y1: (y0 + bas + 1) * s.pas };
 }
 // Peint une salle et ses occupants ([{ id, place, look, salut, vue, tourne }]) sur la toile. Rend leurs rectangles.
 function composer(toile, salle, occupants) {
   const decor = decors.get(salle), s = SALLES[salle];
-  toile.width = decor.W * 2; toile.height = decor.H * 2;
-  const ctx = toile.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(decor.piece, 0, 0, decor.W * 2, decor.H * 2);
+  const petite = document.createElement('canvas'); // un point = un pixel de l'image
+  petite.width = decor.W; petite.height = decor.H;
+  const ctx = petite.getContext('2d');
+  ctx.drawImage(decor.piece, 0, 0);
   // Les figurants (le barman) font partie de la salle ; puis tout le monde, du fond vers l'avant.
   const tous = [...s.figurants.map((f) => ({ lieu: f, look: Avatar.propre(f.look) })), ...occupants.map((o) => ({ ...o, lieu: s.places[o.place] }))]
     .sort((a, b) => (a.lieu.u + a.lieu.v + a.lieu.z) - (b.lieu.u + b.lieu.v + b.lieu.z));
@@ -97,12 +87,16 @@ function composer(toile, salle, occupants) {
     const boite = poserPersonnage(ctx, decor, s, o.lieu, d);
     if (o.id) boites.push({ id: o.id, place: o.place, ...boite });
   }
+  toile.width = decor.W * AGRANDI; toile.height = decor.H * AGRANDI;
+  const grand = toile.getContext('2d');
+  grand.imageSmoothingEnabled = false;
+  grand.drawImage(petite, 0, 0, toile.width, toile.height);
   return boites;
 }
 // Le point à montrer pour une place (menu « Place ») : au milieu du personnage qui y serait.
 function repere(salle, i) {
   const s = SALLES[salle], p = s.places[i], [x, y] = projeter(s, p.u, p.v, p.z);
-  return [x, y - (p.pose === 'assis' ? 20 : 27)];
+  return [x, y - (p.pose === 'assis' ? 27 : 36)];
 }
 
 /* ---------- Qui est où ---------- */
@@ -155,7 +149,7 @@ function pieceSalon() {
 // Le menu « Place » s'ouvre à la place des messages : la pièce et ses numéros restent entiers.
 const menuPlaces = () => h('div', { class: 'places-menu', hidden: true });
 const placesMenu = () => document.querySelector('.places-menu');
-// Des pixels de décor en position sur la pièce (les deux salles ont la même taille).
+// Des unités de la salle en position sur la pièce (les deux salles ont la même taille).
 const pourcent = (x, y) => ({ left: `${(100 * x) / SALLES[S.salle].largeur}%`, top: `${(100 * y) / SALLES[S.salle].hauteur}%` });
 const rectangle = (x0, y0, x1, y1) => ({ ...pourcent(x0, y0), width: `${(100 * (x1 - x0)) / SALLES[S.salle].largeur}%`, height: `${(100 * (y1 - y0)) / SALLES[S.salle].hauteur}%` });
 function poser(el, styles) { Object.assign(el.style, styles); return el; }
@@ -374,9 +368,9 @@ function deplacerPersonnage(e) {
   if (!racine) return;
   const { d, fantome } = S.glisse;
   const k = racine.querySelector('.piece').getBoundingClientRect().width / SALLES[S.salle].largeur;
-  const grand = k * TAILLE;
+  const grand = k * SALLES[S.salle].pas; // un pixel du personnage, à l'écran
   const cadre = racine.getBoundingClientRect();
-  Object.assign(fantome.style, { width: `${d.w * grand}px`, height: `${d.h * grand}px`, left: `${e.clientX - cadre.left - d.ax * grand}px`, top: `${e.clientY - cadre.top - (d.ay + 10) * grand}px` });
+  Object.assign(fantome.style, { width: `${d.w * grand}px`, height: `${d.h * grand}px`, left: `${e.clientX - cadre.left - d.ax * grand}px`, top: `${e.clientY - cadre.top - (d.ay + 8) * grand}px` });
   // La porte si la souris est dessus, sinon la place libre la plus proche, si elle est assez près.
   const sur = (el) => { const r = el?.getBoundingClientRect(); return r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
   const porte = racine.querySelector('.piece-porte');

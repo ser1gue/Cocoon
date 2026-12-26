@@ -5,11 +5,9 @@ from math import sqrt, sin, cos, pi, atan2
 from random import Random
 
 import numpy as np
-from PIL import Image, ImageDraw
 
 from decor import *  # noqa: F401,F403
-from rendu import rendre, ciel_et_mer, ecume, panneau, flocons
-import propositions  # la police en pixels de l'application (le chemin est ajouté par rendu)
+from rendu import rendre, ciel_et_mer, ecume, panneau, enseigne, flocons
 
 # Le barman, qui reste derrière son comptoir : un décor, pas un membre de la famille.
 BARMAN = dict(genre='h', peau='#c07f52', cheveux='raie', ccol='#2c2630', haut='gilet', col='#2c2630', bas='pantalon', bcol='#353f66', barbe='moustache')
@@ -583,20 +581,9 @@ ARRIVEE = [27, 28, 5, 6, 7, 8, 9, 1, 2, 3, 4, 10, 11, 20, 21, 22, 23, 25, 26, 24
 fond = ciel_et_mer()
 ecume(fond, s, DEVANT, -26)
 img = rendre(s, np.asarray(fond.convert('RGB')))
-panneau(img, s, 'u', PROF + 4, 298, M - 25, 'RECEPTION', 2, accent=1)
-x, y = s.P(PROF, PROF, M - 34)
-for dx in (-34, 34):
-    ImageDraw.Draw(img).line([(x + dx, y - 34), (x + dx, y - 12)], fill=(60, 40, 40), width=2)
-t_ = propositions.texte('LE BAR')
-pan = Image.new('RGBA', (t_.shape[1] * 3 + 18, t_.shape[0] * 3 + 14), (34, 22, 30, 255))
-d_ = ImageDraw.Draw(pan)
-d_.rectangle([1, 1, pan.width - 2, pan.height - 2], fill=(232, 190, 90))
-d_.rectangle([3, 3, pan.width - 4, pan.height - 4], fill=(128, 80, 50))
-for j, i in zip(*np.nonzero(t_)):
-    d_.rectangle([9 + i * 3 + 1, 7 + j * 3 + 1, 9 + i * 3 + 3, 7 + j * 3 + 3], fill=(60, 36, 24))
-    d_.rectangle([9 + i * 3, 7 + j * 3, 9 + i * 3 + 2, 7 + j * 3 + 2], fill=(255, 236, 180))
-img.paste(pan, (int(x - pan.width / 2), int(y - pan.height / 2)), pan)
-img = flocons(img, 7, 190)
+panneau(img, s, 'u', PROF + 4, 316, M - 25, 'RECEPTION', accent=1)
+enseigne(img, s, PROF, PROF, M - 34, 'LE BAR')
+img = flocons(img, 7, 165)
 
 BIENTOT = (('Chambres', (FOND + 6, 158, M + 90)), ('Bibliothèque', (228, FOND + 14, M + 98)), ('Longue-vue', (-10, 372, M + 74)),
            ('Raclette', (RU_ + 50, RV_ + 14, 0)), ('Billard', (552, 214, 0)), ('Jukebox', (JU, JV, 82)),
