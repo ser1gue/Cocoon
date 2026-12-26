@@ -1,0 +1,34 @@
+{
+  "name": "nuagora",
+  "productName": "Nuagora",
+  "version": "0.1.0",
+  "description": "Nuagora, la ville au-dessus des nuages",
+  "author": "Nuagora",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "npm run vendor && electron .",
+    "vendor": "node build/vendor.js",
+    "decor": "python3 build/decor/ile.py",
+    "test": "node --test tests/jeu.test.js",
+    "win": "npm run vendor && NODE_OPTIONS=\"--require ./build/sans-wine.js\" electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "jeu.nuagora.essai",
+    "publish": null,
+    "files": ["src/**/*", "electron/**/*", "package.json"],
+    "electronLanguages": ["fr", "en-US"],
+    "win": { "target": "nsis", "icon": "build/icone.png" },
+    "nsis": {
+      "oneClick": true, "differentialPackage": false, "perMachine": false,
+      "language": "1036", "installerLanguages": ["fr_FR"], "artifactName": "Nuagora-Windows.exe"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/fredoka": "^5.2.0",
+    "@fontsource/titan-one": "^5.2.0",
+    "@supabase/supabase-js": "^2.121.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

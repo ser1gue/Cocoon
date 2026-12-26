@@ -1,0 +1,101 @@
+@font-face { font-family: Titan; src: url(vendor/titan-one.woff2) format('woff2'); }
+@font-face { font-family: Fredoka; src: url(vendor/fredoka.woff2) format('woff2'); font-weight: 300 700; }
+:root {
+  --nuit: #4a2860; --creme: #fffaf4; --champ: #f3e9f8; --contour: #80649a; --doux: #6f5488; --rose: #ff6fa5; --rose-f: #c23f7c; --menthe: #7ee0a4;
+  /* les noms attendus par perso.js */
+  --fond: var(--champ); --carte: var(--creme); --survol: #e6d6f0; --trait: #d9c6e6; --accent: var(--rose-f);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { font: 500 17px/1.4 Fredoka, "Segoe UI Emoji", system-ui, sans-serif; color: var(--nuit); background: #8c8cf0; overflow: hidden; user-select: none; }
+h1, h2, h3, p, ol { margin: 0; padding: 0; }
+h1, h2 { font-family: Titan, Fredoka, sans-serif; font-weight: 400; }
+h1 { font-size: 26px; } h2 { font-size: 22px; } h3 { font-size: 17px; font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { opacity: .65; cursor: default; }
+:focus-visible { outline: 3px solid var(--rose-f); outline-offset: 2px; }
+.doux { color: var(--doux); } .petit { font-size: 15px; }
+
+/* l'île */
+.monde { position: fixed; inset: 0; overflow: hidden; cursor: pointer; }
+.scene { position: absolute; left: 0; top: 0; }
+.image { display: block; width: 100%; height: 100%; }
+.calque { position: absolute; inset: 0; }
+.nom, .bulle { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.nom { display: flex; align-items: center; gap: 6px; padding: 1px 11px 2px; border-radius: 12px; background: #4a2860e6; color: #fff; font-weight: 600; font-size: 15px; }
+.nom i, .combien i { width: 8px; height: 8px; border-radius: 50%; background: var(--menthe); }
+.nom.moi { background: #a8306ae6; }
+.bulle { width: max-content; max-width: 280px; white-space: normal; overflow-wrap: anywhere; padding: 7px 15px 8px; border: 3px solid var(--nuit); border-radius: 18px; background: #fff; font-size: 17px; line-height: 1.25; text-align: center; pointer-events: none; }
+.bulle::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 10px; height: 10px; margin-left: -6px; background: #fff; border: solid var(--nuit); border-width: 0 3px 3px 0; transform: rotate(45deg); }
+
+/* boutons */
+.bouton { min-height: 42px; padding: 6px 20px; border-radius: 12px; background: var(--rose-f); color: #fff; font-weight: 600; text-align: center; white-space: nowrap; }
+.bouton:hover:not(:disabled) { background: #a8306a; }
+.bouton.second { background: var(--survol); color: var(--nuit); }
+.bouton.second:hover { background: #d8c2e6; }
+.bouton.grand { width: 100%; min-height: 56px; margin-top: 14px; font: 400 21px Titan, Fredoka, sans-serif; box-shadow: 0 5px 0 #8a2456; }
+.lien { color: var(--rose-f); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* l'entrée */
+.entree { position: fixed; inset: 0; display: flex; justify-content: space-between; gap: 32px; padding: 36px 48px; pointer-events: none; }
+.entree > * > *, .entree .carte { pointer-events: auto; }
+.gauche { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; min-width: 0; }
+.entree .logo { width: min(520px, 100%); image-rendering: pixelated; }
+.accroche { display: grid; gap: 4px; padding: 16px 24px 18px; border-radius: 14px; background: var(--nuit); color: #fff; font-size: 19px; }
+.accroche strong { font: 400 25px Titan, Fredoka, sans-serif; }
+.carte { flex: none; align-self: center; width: 420px; max-height: 100%; overflow: auto; padding: 24px 30px 30px; border: 4px solid var(--nuit); border-radius: 20px; background: var(--creme); }
+.moi-meme { display: flex; align-items: center; gap: 14px; }
+.moi-meme .bouton { padding: 6px 14px; }
+.moi-meme > div { display: grid; gap: 12px; justify-items: start; }
+.portrait { width: 108px; image-rendering: pixelated; }
+.carte label { display: block; margin: 14px 0 5px; font-weight: 600; }
+.carte input, .champ { width: 100%; height: 48px; padding: 0 14px; border: 3px solid var(--contour); border-radius: 11px; background: var(--champ); user-select: text; }
+input::placeholder { color: var(--doux); opacity: 1; }
+.aide { margin-top: 7px; font-size: 15px; color: var(--doux); }
+.erreur { margin-top: 10px; color: #b3183f; font-weight: 600; }
+.erreur:empty { display: none; }
+
+/* sur l'île */
+.haut { position: fixed; inset: 14px 16px auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; pointer-events: none; }
+.haut > * > * { pointer-events: auto; }
+.haut .logo { width: 190px; image-rendering: auto; }
+.haut .droite { display: flex; gap: 10px; }
+.combien, .rond, .etat { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 6px 16px; border-radius: 12px; background: var(--nuit); color: #fff; font-weight: 600; white-space: nowrap; }
+.rond:hover, .rond[aria-expanded="true"] { background: #6b3d88; }
+.etat { background: #fff3c9; color: var(--nuit); white-space: normal; }
+.barre { position: fixed; left: 50%; bottom: 18px; translate: -50% 0; width: min(980px, calc(100% - 32px)); display: flex; gap: 8px; }
+.barre .champ { flex: 1; min-width: 120px; height: 42px; background: #fff; border-color: var(--nuit); }
+.historique { position: fixed; right: 16px; top: 72px; bottom: 76px; width: 310px; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border: 4px solid var(--nuit); border-radius: 18px; background: var(--creme); }
+.lignes { flex: 1; overflow: auto; list-style: none; display: grid; align-content: start; gap: 7px; user-select: text; overflow-wrap: anywhere; }
+.lignes strong { margin-right: 7px; font-weight: 600; color: var(--rose-f); }
+.lignes .info { color: var(--doux); font-size: 15px; }
+
+/* mon personnage */
+.fenetre { width: min(940px, calc(100vw - 40px)); height: min(680px, calc(100vh - 40px)); padding: 22px 26px; border: 4px solid var(--nuit); border-radius: 20px; background: var(--creme); color: var(--nuit); }
+.fenetre[open] { display: flex; flex-direction: column; gap: 14px; }
+.fenetre::backdrop { background: #4a286099; }
+.perso { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr; gap: 24px; }
+.perso-gauche { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.perso-apercu { width: 100%; min-height: 0; object-fit: contain; border-radius: 14px; background: linear-gradient(#8c8cf0, #ffb4c8 70%, #ffe8c4); }
+.perso-outils { display: grid; gap: 8px; }
+.perso-droite { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.perso-genre, .perso-onglets { display: flex; flex-wrap: wrap; gap: 6px; }
+.perso-genre button, .perso-onglets button { padding: 5px 13px 6px; border-radius: 10px; background: var(--survol); font-weight: 600; }
+.perso-genre [aria-pressed="true"], .perso-onglets [aria-selected="true"] { background: var(--nuit); color: #fff; }
+.perso-choix { flex: 1; min-height: 0; overflow: auto; padding: 3px; }
+.perso-titre { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 7px; }
+.perso-titre:first-child { margin-top: 0; }
+.perso-vignettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
+.perso-vignette { display: grid; place-items: end center; padding: 4px; border: 3px solid transparent; border-radius: 11px; background: var(--fond); overflow: hidden; }
+.perso-vignette canvas { max-width: 100%; max-height: 110px; height: auto; }
+.perso-vignette:hover { background: var(--survol); }
+.perso-vignette[aria-pressed="true"] { border-color: var(--accent); background: var(--survol); }
+.perso-couleurs { display: flex; flex-wrap: wrap; gap: 6px; }
+.perso-teinte { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--contour); }
+.perso-teinte[aria-pressed="true"], .perso-teinte.choisie { border: 3px solid var(--accent); box-shadow: inset 0 0 0 2px var(--carte); }
+.perso-teinte.autre { position: relative; display: block; overflow: hidden; cursor: pointer; background: conic-gradient(#e0475a, #ffd34a, #8cc04a, #5ad8ff, #8a5fd8, #e0475a); }
+.perso-teinte.autre input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.perso-pied { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 2px solid var(--trait); }
+.perso-pied .espace { flex: 1; }
