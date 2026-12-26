@@ -1,7 +1,8 @@
-# Fabrique les images du salon pour le logiciel : « python3 build/salon/genere.py ».
-#   src/salon/salon.png      la maison vide (plage tropicale, dessinée par maison.py)
-#   src/salon/plans.png      pour chaque pixel, le nombre de places qui passent derrière ce qui est dessiné là
-#   src/salon/places.js      les places : position, posture, ordre de dessin
+# L'ancien salon (la maison de plage tropicale), mis de côté : le logiciel montre maintenant le chalet
+# (build/salon/chalet/genere.py). Les images vont dans build/salon/tropicale/.
+#   salon.png      la maison vide, dessinée par maison.py
+#   plans.png      pour chaque pixel, le nombre de places qui passent derrière ce qui est dessiné là
+#   places.js      les places : position, posture, ordre de dessin
 # Le logiciel pose un personnage à la place n seulement sur les pixels dont la valeur est <= n : les meubles
 # dessinés après lui le cachent, comme dans le dessin d'origine.
 import json
@@ -20,7 +21,7 @@ import grand as g  # noqa: E402
 import propositions as p  # noqa: E402
 from mer import ciel_et_mer  # noqa: E402
 
-SORTIE = os.path.join(ICI, '..', '..', 'src', 'salon')
+SORTIE = os.path.join(ICI, 'tropicale')
 # La maison reste au milieu ; le ciel et la mer débordent de chaque côté pour remplir les grands écrans.
 LARGE = 1840
 MARGE = (LARGE - maison.W) // 2

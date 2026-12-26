@@ -1,17 +1,19 @@
 'use strict';
-/* Le robot du salon : un personnage à une place, qui dit à voix haute ce que les bots écrivent. L'administrateur choisit son nom,
-   son avatar et sa place (réglage partagé « robot »). Chargé avant app.js : ici, seulement des déclarations. */
+/* Le robot du salon : un personnage à une place de l'accueil, qui dit à voix haute ce que les bots écrivent. L'administrateur choisit
+   son nom, son avatar et sa place (réglage partagé « robot »). Chargé avant app.js : ici, seulement des déclarations. */
 
 const ROBOT = 'robot'; // son « compte » dans la répartition des places
 const DUREE_ROBOT = 15000;
-const ROBOT_PLACE = 9; // derrière le bar de la plage
-const robotDOrigine = () => ({ ...Avatar.hasard(44), haut: 'gilet', bas: 'pantalon', chauss: 'ville', bcol: '#2c3350' });
+const ROBOT_PLACE = 0; // à la réception
+// En tenue de concierge, à la casquette rouge.
+const robotDOrigine = () => ({ genre: 'h', peau: '#f7c8a2', cheveux: 'court', ccol: '#2c2630', haut: 'costume', col: '#a8323e', bas: 'pantalon', bcol: '#2c2630', chapeau: 'casquette', hcol: '#a8323e', chauss: 'ville', scol: '#2c2630' });
 function robot() {
   const r = S.settings.robot || {};
   return {
     nom: (typeof r.nom === 'string' && r.nom.trim().slice(0, 24)) || 'Robot Cocoon',
     look: Avatar.propre(r.look || robotDOrigine()),
-    place: Number.isInteger(r.place) && r.place >= 0 && r.place < SALON.places.length ? r.place : ROBOT_PLACE,
+    // « ou » : la place a été choisie dans le chalet (les numéros de l'ancien salon ne veulent plus rien dire).
+    place: r.ou === 'chalet' && Number.isInteger(r.place) && r.place >= 0 && r.place < SALLES[ARRIVEE].places.length ? r.place : ROBOT_PLACE,
   };
 }
 // En arrivant au salon, le robot redit son dernier message depuis mon passage.
@@ -34,7 +36,7 @@ function robotDialog(brouillon) {
   const peindre = () => peindreApercu(apercu, b.look);
   const nom = h('input', { name: 'nom', maxLength: 24, value: b.nom, oninput: (e) => { b.nom = e.target.value; } });
   const place = h('select', { name: 'place', onchange: (e) => { b.place = Number(e.target.value); } },
-    SALON.places.map((p, i) => h('option', { value: String(i), selected: i === b.place }, p.nom)));
+    SALLES[ARRIVEE].places.map((p, i) => h('option', { value: String(i), selected: i === b.place }, p.nom)));
   const dire = h('input', { name: 'dire', maxLength: 500, value: b.dire, placeholder: 'Repas de famille dimanche à midi !', 'aria-label': 'Message à dire maintenant',
     oninput: (e) => { b.dire = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); envoyer.click(); } } });
   const envoyer = h('button', { type: 'button', class: 'bouton dire-maintenant', onclick: (e) => run(e.currentTarget, async () => {
@@ -59,7 +61,7 @@ function robotDialog(brouillon) {
     e.preventDefault();
     run(enregistrer, async () => {
       if (!b.nom.trim()) throw problem('Donnez-lui un nom.');
-      await saveSettings({ robot: { nom: b.nom.trim(), look: b.look, place: b.place } });
+      await saveSettings({ robot: { nom: b.nom.trim(), look: b.look, place: b.place, ou: 'chalet' } });
       toast('Robot enregistré');
     }, err);
   } },
@@ -70,7 +72,7 @@ function robotDialog(brouillon) {
         h('button', { type: 'button', class: 'bouton second robot-choisir', onclick: () => robotAvatar(b) }, ico('crayon'), 'Choisir son avatar')),
       h('div', { class: 'robot-champs' },
         h('label', {}, 'Son nom', nom),
-        h('label', {}, 'Sa place dans le salon', place),
+        h('label', {}, 'Sa place à l’accueil', place),
         h('div', {}, h('h3', {}, 'Faire dire un message maintenant'), h('div', { class: 'robot-dire' }, dire, envoyer)),
         h('div', {}, h('h3', {}, 'Ses messages programmés'), programmes,
           h('button', { type: 'button', class: 'lien', onclick: () => botDialog(null, revenir, b.nom) }, '+ Ajouter un message')))),

@@ -51,7 +51,7 @@ const freshState = (me) => ({
   settings: {}, settingsStamp: null, photos: new Map(), polls: new Map(), open: [], picking: null, announced: undefined,
   cache: new Map(), pending: [], alerted: new Set(), seen: new Map(), seenAt: 0, beat: 0, newPolls: new Set(), newNotice: false,
   recent: [], weather: null, weatherFor: '', weatherAt: 0, edit: false,
-  places: new Map(), maPlace: null, vues: new Map(), maVue: null, bulles: new Map(),
+  places: new Map(), salle: ARRIVEE, salleLe: 0, maPlace: null, vues: new Map(), maVue: null, bulles: new Map(),
   passage: null, vuSalonLe: 0, vuHisto: 0, tiroir: false, robotARedire: false, glisse: null,
 });
 
@@ -272,9 +272,9 @@ function presenceWait() {
 async function announce() {
   const channel = S?.presenceChannel;
   if (!channel || !S.presenceReady) return;
-  // On n'annonce que ce qui a changé, et pas trop vite. Avec le statut : ma place dans le salon et comment je m'y montre.
+  // On n'annonce que ce qui a changé, et pas trop vite. Avec le statut : ma salle, ma place et comment je m'y montre.
   clearTimeout(S.retry);
-  const moi = { status: S.mood, ...S.maPlace, ...S.maVue }, texte = JSON.stringify(moi);
+  const moi = { status: S.mood, salle: S.salle, salleLe: S.salleLe, ...S.maPlace, ...S.maVue }, texte = JSON.stringify(moi);
   if (texte === S.announced) return;
   const wait = presenceWait();
   if (wait) { S.retry = setTimeout(announce, wait); return; }
@@ -290,8 +290,9 @@ async function listenPresence() {
   channel.on('presence', { event: 'sync' }, () => {
     if (S !== state) return;
     state.presence = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.some((x) => x.status === 'dnd') ? 'dnd' : 'online']));
-    // La place choisie par chacun (le dernier choix, s'il est connecté sur deux ordinateurs).
-    state.places = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => Number.isInteger(x.place)).sort((a, b) => b.since - a.since)[0]]).filter(([, x]) => x));
+    // La salle et la place de chacun (le dernier choix, s'il est connecté sur deux ordinateurs).
+    const choisiLe = (x) => Math.max(x.salleLe || 0, x.since || 0);
+    state.places = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => x.salle || Number.isInteger(x.place)).sort((a, b) => choisiLe(b) - choisiLe(a))[0]]).filter(([, x]) => x));
     state.vues = new Map(Object.entries(channel.presenceState()).map(([id, list]) => [id, list.filter((x) => x.vue).sort((a, b) => b.vueLe - a.vueLe)[0]]).filter(([, x]) => x));
     refreshStatuses();
     // Quelqu'un vient de partir : on va chercher son heure de départ.
@@ -510,7 +511,8 @@ async function enter(session, isNew) {
     await syncRecent();
   } catch (e) { S = null; throw e; }
   S.current = S.convs.find((c) => c.kind === 'general')?.id;
-  S.maPlace = lirePlace();
+  S.salleLe = Date.now();
+  S.maPlace = lirePlace(S.salle);
   S.maVue = lireVue();
   if (isNew) S.view = 'profile';
   renderShell();
@@ -1165,7 +1167,7 @@ async function loadMessages(cid, older) {
   const voted = await loadPolls(box.list);
   if (S !== state) return;
   const auSalon = cid === generalId() && S.view === 'chat' && S.current === cid;
-  if (auSalon && wasLoaded && !older) direDansLaPiece(box.list.filter((m) => m.id > newest));
+  if (auSalon && wasLoaded && !older) direDansLaPiece(box.list.filter((m) => m.id > (newest ?? 0)));
   if (S.view === 'chat' && S.current === cid && (!wasLoaded || voted || before !== JSON.stringify(box.list) || older)) {
     renderThread(older);
     if (box.list.at(-1)?.id !== newest) { markRead(cid); if (auSalon) renderHead(); }
@@ -1184,7 +1186,8 @@ function renderHead() {
   const general = c.kind === 'general';
   const other = c.kind === 'direct' && person(c.member_ids.find((id) => id !== S.me));
   const here = general && S.presenceReady ? others().filter((p) => statusOf(p.id) !== 'offline') : [];
-  const names = here.map((p) => p.pseudo).join(', ');
+  // Dans le salon général, on dit aussi dans quelle salle est chacun.
+  const names = here.map((p) => `${p.pseudo} (${SALLES[salleDe(p.id)].ou})`).join(', ');
   const sub = general ? (!S.presenceReady ? 'Toute la famille lit ce salon' : here.length ? `${here.length} en ligne : ${names}` : 'Personne d’autre en ligne pour le moment')
     : c.kind === 'group' ? c.member_ids.map(nameOf).sort((a, b) => a.localeCompare(b, 'fr')).join(', ') : 'Vous seuls voyez ces messages dans le logiciel';
   const link = other ? h('button', { class: 'lien', onclick: () => showPerson(other.id) }, 'Voir la fiche')
@@ -1858,11 +1861,12 @@ function helpPage() {
       li('supprimer', 'Pour retirer un de vos messages, passez la souris dessus puis cliquez sur «\u00a0Supprimer\u00a0».')),
     part('avatars', 'Les avatars et le salon',
       li('avatar', 'Chacun a son personnage. Pour le changer, ouvrez le «\u00a0Menu\u00a0», puis «\u00a0Mon avatar\u00a0». Sans photo de profil, c’est lui qui vous représente.'),
-      li('piece', 'Dans le salon général, les personnes connectées sont dans la pièce. Le bouton «\u00a0Place\u00a0» permet de choisir où vous mettre.'),
+      li('piece', 'Dans le salon général, les personnes connectées sont dans le chalet : à l’accueil ou à la plage. Le bouton «\u00a0Place\u00a0» permet de choisir où vous mettre.'),
+      li('salles', 'Pour changer de salle, cliquez sur la flèche près de la porte, ou faites-y glisser votre personnage. La discussion est la même dans les deux salles.'),
       li('glisser', 'Vous pouvez aussi déplacer votre personnage : gardez le bouton de la souris enfoncé dessus et lâchez-le sur une place libre.'),
       li('vues', 'Cliquez sur votre personnage pour choisir comment vous montrer : de face, de profil, de dos, en faisant coucou ou les bras en l’air.'),
-      li('robot', 'Le robot du salon dit à voix haute les messages de la famille : bon appétit, rappels, nouveaux sondages.'),
-      li('bulles', 'Ce que quelqu’un écrit apparaît un instant au-dessus de son personnage.')),
+      li('robot', 'Le robot du salon, à la réception de l’accueil, dit à voix haute les messages de la famille : bon appétit, rappels, nouveaux sondages.'),
+      li('bulles', 'Ce que quelqu’un écrit apparaît un instant au-dessus de son personnage, ou près de la porte s’il est dans l’autre salle.')),
     part('grands-jours', 'Les grands jours et les urgences',
       li('anniversaires', 'Le jour d’un anniversaire ou d’une fête du prénom, Cocoon le rappelle à toute la famille.'),
       li('urgence', '«\u00a0Urgence\u00a0», tout en bas du Menu, affiche les numéros de secours et les coordonnées de la famille.')),
